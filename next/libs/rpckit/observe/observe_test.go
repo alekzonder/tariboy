@@ -68,3 +68,20 @@ func TestBounded(t *testing.T) {
 		}
 	}
 }
+
+func TestUnknownAction(t *testing.T) {
+	policy := Policy{Tracing: true}
+	if New("PRIVATE", policy) != nil {
+		t.Error("unknown service")
+	}
+	b := New("shim", policy)
+	for _, name := range []string{"shim.session.PRIVATE", "provider.rpc.call", "shim.session.send"} {
+		_, finish := b.Begin(t.Context(), name)
+		finish(nil)
+	}
+	data := b.Drain()
+	var records []record
+	if json.Unmarshal(data, &records) != nil || len(records) != 1 || records[0].Name != "shim.session.send" {
+		t.Fatal("unexpected actions in batch")
+	}
+}
