@@ -83,8 +83,9 @@ services alone.
 
 `make build` and `make build-core` stamp development binaries with HEAD and
 its commit time. A dirty checkout under next/ adds `-dirty`. Without Git
-metadata the revision and time are empty. The release workflow sets
-`BUILD_CHANNEL=release` and managed installs use `BUILD_CHANNEL=source`.
+metadata the revision and time are empty. On GitHub Actions the matching
+`next-vX.Y.Z` release tag selects `release` and Make verifies the checked-out
+commit against GITHUB_SHA. Managed installs set `BUILD_CHANNEL=source`.
 These two channels require a clean checkout. Only the release procedure
 changes the numeric version.
 

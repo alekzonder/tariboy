@@ -25,6 +25,9 @@ build-module:
 else
 build: build-core
 
+ifeq ($(GITHUB_ACTIONS):$(GITHUB_REF),true:refs/tags/next-v$(shell cat scripts/release-version.txt))
+BUILD_CHANNEL ?= release
+endif
 BUILD_CHANNEL ?= dev
 version_pkg := github.com/alekzonder/tariboy/next/internal/version
 build-core:
@@ -36,7 +39,8 @@ build-core:
 		changes=$$(git status --porcelain --untracked-files=normal -- .); \
 		if [ -n "$$changes" ]; then dirty=true; fi; \
 	fi; \
-	if [ "$(BUILD_CHANNEL)" != dev ]; then test -n "$$revision" && test "$$dirty" = false || exit 1; fi; \
+	if [ "$(BUILD_CHANNEL)" != dev ] && { [ -z "$$revision" ] || [ "$$dirty" = true ]; }; then echo "Clean Git checkout required" >&2; exit 1; fi; \
+	if [ "$(BUILD_CHANNEL)" = release ] && [ -n "$$GITHUB_SHA" ]; then test "$$revision" = "$$GITHUB_SHA"; fi; \
 	$(GO) build -trimpath -buildvcs=false -ldflags "-X $(version_pkg).channel=$(BUILD_CHANNEL) -X $(version_pkg).revision=$$revision -X $(version_pkg).commitTime=$$stamp -X $(version_pkg).dirty=$$dirty" \
 		-o "$(BINDIR)/" $(addprefix ./cmd/,$(BINARIES))
 

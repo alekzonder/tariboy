@@ -46,7 +46,7 @@ jobs:
           bash scripts/core-consumer-test.sh --published-deps
       - run: |
           export CGO_ENABLED=0
-          make build BUILD_CHANNEL=release
+          make build
           make build-module ui
           bash scripts/release-test.sh bin assets ui-assets
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
