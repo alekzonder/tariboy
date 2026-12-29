@@ -30,6 +30,7 @@ func (c Config) NativeSkillDirs() (home map[string][]string, project []string) {
 		switch name {
 		case "codex":
 			roots = []string{profile("CODEX_HOME", ".codex"), filepath.Join(base, ".agents")}
+			roots = append(roots, codexPluginRoots(roots[0])...)
 			local = []string{".agents"}
 		case "claude":
 			roots = []string{profile("CLAUDE_CONFIG_DIR", ".claude")}
@@ -39,6 +40,7 @@ func (c Config) NativeSkillDirs() (home map[string][]string, project []string) {
 			if dir := c.env("OPENCODE_CONFIG_DIR"); dir != "" {
 				roots = append(roots, dir)
 			}
+			roots = append(roots, c.openCodePluginRoots(profile("XDG_CACHE_HOME", ".cache"), roots[0])...)
 			local = []string{".opencode", ".agents", ".claude"}
 		case "cursor":
 			roots = []string{filepath.Join(base, ".cursor")}

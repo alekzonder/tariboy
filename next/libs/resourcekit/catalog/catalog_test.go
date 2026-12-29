@@ -329,3 +329,58 @@ func TestNativePartial(t *testing.T) {
 func buildDemo(base, src string, tags ...string) (build.Result, error) {
 	return build.Build(build.Options{Tariboy: true, Store: imgstore.Store{Dir: filepath.Join(base, "images"), Shared: true}, SourceDir: src, Name: "demo", Tags: tags})
 }
+
+func TestPluginSkillsInComposer(t *testing.T) {
+	home := t.TempDir()
+	env := []string{"HOME=" + home, "PATH=" + home, "CODEX_HOME=" + home + "/codex-profile", "XDG_CACHE_HOME=" + home + "/cache"}
+	c := New(t.TempDir(), env)
+	put(t, home, "codex-profile/config.toml", "[plugins.\"disabled@test\"]\nenabled = false\n")
+	cache := "codex-profile/plugins/cache/"
+	putSkill(t, home, cache+"openai-curated-remote/superpowers/7.1.0/skills", "brainstorming")
+	putSkill(t, home, cache+"openai-curated-remote/superpowers/6.0.0/skills", "obsolete")
+	putSkill(t, home, cache+"test/disabled/1.0.0/skills", "disabled")
+	put(t, home, ".config/opencode/opencode.jsonc", `{
+		// Global plugins
+		"plugins": ["superpowers@git+https://github.com/obra/superpowers.git",],
+	}`)
+	npm := "cache/opencode/npm/git-superpowers-0958a5557860/"
+	putSkill(t, home, npm+"123/node_modules/superpowers/skills", "brainstorming")
+	putSkill(t, home, npm+"123/node_modules/dependency/skills", "dependency")
+	putSkill(t, home, npm+"122/node_modules/superpowers/skills", "obsolete")
+	for _, h := range []string{"codex", "opencode"} {
+		put(t, home, h, "#!/bin/sh\nexit 1\n")
+		q := LibraryQuery{Harness: h, Kind: "skill"}
+		page := list(t, c, q)
+		if len(page.Entries) != 1 || page.Entries[0].Name != "brainstorming" || !strings.HasPrefix(page.Entries[0].Ref.SourceID, "home:"+h+":") {
+			t.Errorf("%s suggestions: %+v", h, page)
+			continue
+		}
+		native, err := Native(t.Context(), env, q)
+		if err != nil || len(native) != 1 || native[0].Ref != page.Entries[0].Ref {
+			t.Fatal(native, err)
+		}
+		q.Query = "superpowers"
+		if len(list(t, c, q).Entries) != 1 {
+			t.Error("missing plugin source", h)
+		}
+	}
+}
+
+func TestConfiguredPluginSkills(t *testing.T) {
+	home := t.TempDir()
+	c := New(t.TempDir(), []string{"HOME=" + home, "PATH=" + home})
+	put(t, home, "codex", "#!/bin/sh\n")
+	put(t, home, ".codex/config.toml", "[plugins.\"tools@team\"]\nenabled = true\n[plugins.\"disabled@openai-curated-remote\"]\nenabled = false\n")
+	putSkill(t, home, ".codex/plugins/cache/team/tools/1.10.0/skills", "review")
+	putSkill(t, home, ".codex/plugins/cache/team/tools/1.9.0/skills", "old")
+	putSkill(t, home, ".codex/plugins/cache/openai-curated-remote/disabled/1.0.0/skills", "hidden")
+	put(t, home, "opencode", "#!/bin/sh\n")
+	put(t, home, ".config/opencode/opencode.json", `{"plugin":[["@team/tools@latest",{}]]}`)
+	putSkill(t, home, ".cache/opencode/packages/@team/tools@latest/node_modules/@team/tools/skills", "review")
+	for _, h := range []string{"codex", "opencode"} {
+		page := list(t, c, LibraryQuery{Harness: h, Kind: "skill"})
+		if len(page.Entries) != 1 || page.Entries[0].Name != "review" {
+			t.Errorf("%s suggestions: %+v", h, page)
+		}
+	}
+}
