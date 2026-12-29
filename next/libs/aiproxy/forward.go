@@ -49,7 +49,7 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 	c := Call{Owner: o, Started: time.Now(), Status: "busy", Bodies: p.cfg.TranscriptBodies}
 	route, ok := p.resolve(r, bindings, "/"+suffix, &c)
 	if ok && c.Route == "/v1/responses" && r.Method == http.MethodGet {
-		p.forwardCodexSocket(w, r, token, route, c, lease.Select(goqu.V(1)))
+		p.forwardResponsesSocket(w, r, token, route, c, lease.Select(goqu.V(1)))
 		return
 	}
 	defer p.finalize(r.Context(), token, &c, presentedSecrets(r.Header)...)

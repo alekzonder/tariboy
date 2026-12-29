@@ -12,7 +12,7 @@ import (
 	"github.com/doug-martin/goqu/v9"
 )
 
-func (p *Proxy) forwardCodexSocket(w http.ResponseWriter, r *http.Request, token string, route Route, call Call, lease *goqu.SelectDataset) {
+func (p *Proxy) forwardResponsesSocket(w http.ResponseWriter, r *http.Request, token string, route Route, call Call, lease *goqu.SelectDataset) {
 	ctx := r.Context()
 	p.audit.Lock()
 	if ctx.Err() != nil {
@@ -57,11 +57,11 @@ func (p *Proxy) forwardCodexSocket(w http.ResponseWriter, r *http.Request, token
 		return
 	}
 	defer downstream.CloseNow()
-	socket := codexSocket{p: p, template: call, token: token, lease: lease, secrets: presentedSecrets(r.Header)}
+	socket := responsesSocket{p: p, template: call, token: token, lease: lease, secrets: presentedSecrets(r.Header)}
 	socket.relay(ctx, downstream, upstream)
 }
 
-type codexSocket struct {
+type responsesSocket struct {
 	p        *Proxy
 	template Call
 	token    string
@@ -98,7 +98,7 @@ func writeSocket(ctx context.Context, conn *websocket.Conn, data []byte) error {
 	return conn.Write(ctx, websocket.MessageText, data)
 }
 
-func (s *codexSocket) relay(ctx context.Context, downstream, upstream *websocket.Conn) {
+func (s *responsesSocket) relay(ctx context.Context, downstream, upstream *websocket.Conn) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer s.finish(ctx, "incomplete")
@@ -121,7 +121,7 @@ func (s *codexSocket) relay(ctx context.Context, downstream, upstream *websocket
 	}
 }
 
-func (s *codexSocket) request(ctx context.Context, data []byte) bool {
+func (s *responsesSocket) request(ctx context.Context, data []byte) bool {
 	var msg struct{ Type, Model string }
 	var exists int
 	p := s.p
@@ -143,7 +143,7 @@ func (s *codexSocket) request(ctx context.Context, data []byte) bool {
 	return true
 }
 
-func (s *codexSocket) begin(ctx context.Context, model string, data []byte) bool {
+func (s *responsesSocket) begin(ctx context.Context, model string, data []byte) bool {
 	p := s.p
 	select {
 	case p.slots <- struct{}{}:
@@ -174,7 +174,7 @@ func (s *codexSocket) begin(ctx context.Context, model string, data []byte) bool
 	return true
 }
 
-func (s *codexSocket) response(ctx context.Context, data []byte) bool {
+func (s *responsesSocket) response(ctx context.Context, data []byte) bool {
 	if s.active == nil {
 		return json.Valid(data)
 	}
@@ -198,7 +198,7 @@ func (s *codexSocket) response(ctx context.Context, data []byte) bool {
 	return true
 }
 
-func (s *codexSocket) finish(ctx context.Context, status string) bool {
+func (s *responsesSocket) finish(ctx context.Context, status string) bool {
 	if s.active == nil {
 		return true
 	}

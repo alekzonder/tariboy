@@ -10,8 +10,8 @@ The daemon starts one loopback proxy automatically. Sign in with your
 usual provider CLI on the daemon host and run `tariboy daemon start`.
 No provider key file is required. `tariboy daemon usage` reports zero
 until the first billable or unpriced model call. Accounting comes from
-the HTTP traffic alone. Session events, history and terminal output do
-not contribute.
+HTTP responses and WebSocket events observed by the proxy. Session events,
+history and terminal output do not contribute.
 
 **Request and response bodies are stored by default.** They can contain
 code, prompts and secrets and consume substantial disk space. To keep
@@ -53,9 +53,20 @@ server-added attachment list. It uses the same model and proxy route
 as the conversation and follows the same usage and body storage rules.
 
 Codex uses a persistent Responses WebSocket on standard OpenAI routes.
-The proxy checks the run lease and budgets for every response request and
-records the reported usage and transcript for each response. Codex can
-fall back to HTTP. Custom Codex endpoints and compaction use HTTP.
+Codex can fall back to HTTP. Custom Codex endpoints and compaction use HTTP.
+
+OpenCode can open a Responses WebSocket on a verified OpenAI or
+OpenAI-compatible provider route. OpenCode and the provider choose the
+transport. For example, OpenCode 2.6.6 tries WebSocket for built-in OpenAI
+Responses models and can retry over HTTP if the upgrade fails. An explicit
+HTTP preference still works. Chat Completions and Anthropic Messages stay
+on HTTP.
+
+On both clients the proxy checks the run lease and budgets for every
+`response.create` and records usage per response. A continuation can send
+`previous_response_id` and only the new input. The first request on a new
+connection may carry the full context again. Cached token counts come from
+the provider and are independent of request size.
 
 Codex Responses streams can arrive with a generic content type. The proxy
 also recognizes SSE frames at the start of a successful Responses body.

@@ -91,6 +91,10 @@ var (
 func (p *Proxy) resolve(r *http.Request, bindings, suffix string, c *Call) (Route, bool) {
 	var route Route
 	if bindings == "" {
+		// Legacy leases use proxy credentials and only support HTTP POST.
+		if r.Method != http.MethodPost {
+			return Route{}, false
+		}
 		switch suffix {
 		case "/v1/messages", "/v1/messages/count_tokens":
 			route = Route{Provider: "anthropic", BaseURL: p.cfg.AnthropicURL}
@@ -146,7 +150,7 @@ func (route *Route) accepts(r *http.Request, suffix string) bool {
 		case "/v1/models":
 			return route.Provider == "codex" && r.Method == http.MethodGet
 		case "/v1/responses":
-			return post || route.Provider == "codex" && r.Method == http.MethodGet && strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+			return post || r.Method == http.MethodGet && strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
 		case "/v1/responses/compact":
 			return post
 		case "/v1/chat/completions":
