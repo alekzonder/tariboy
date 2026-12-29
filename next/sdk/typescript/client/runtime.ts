@@ -118,7 +118,7 @@ async function readFrame(response: Response, limit = frameLimit) {
     size += value.byteLength
     if (size > limit) {
       await reader.cancel()
-      throw new ProtocolError('RPC frame exceeds 1 MiB')
+      throw new ProtocolError(limit === frameLimit ? 'RPC frame exceeds 1 MiB' : 'Telemetry policy exceeds 4 KiB')
     }
     text += decoder.decode(value, { stream: true })
   }
@@ -382,7 +382,7 @@ export class Connection {
         if (new TextEncoder().encode(body).length > 65536) return
         await this.#fetch('telemetry', body, this.#signal(signal, 3000), this.#token, instance)
       } catch (error) {
-        if (!signal.aborted && error instanceof HttpError && [401, 403, 409].includes(error.status)) this.#retireTelemetry()
+        if (!signal.aborted && error instanceof HttpError && [401, 403, 404, 409].includes(error.status)) this.#retireTelemetry()
       }
     })
     if (signal.aborted) return hooks.close()
