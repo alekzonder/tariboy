@@ -7,7 +7,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 )
 
-const Version = "1.1.0"
+const Version = "1.2.0"
 
 type SchemaLibraryCatalogFileChange struct {
 	Path   string `json:"path"`

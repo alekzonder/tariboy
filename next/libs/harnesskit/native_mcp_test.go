@@ -166,6 +166,9 @@ func TestClaudePluginScopeAndSymlinks(t *testing.T) {
 		t.Fatal(dirs)
 	}
 	c.CWD = cwd
+	if _, err := c.PrepareImage(t.Context(), t.TempDir(), "p", true, SkillBridgeRequest{}); err != nil || slices.Contains(c.Skills.Args, "--plugin-dir") {
+		t.Fatal(c.Skills.Args, err)
+	}
 	if err := os.Symlink(home, root+"/skills/docs/escape"); err != nil {
 		t.Fatal(err)
 	}
@@ -241,5 +244,55 @@ func TestOpenCodeSameScope(t *testing.T) {
 	c := Config{Env: []string{"HOME=" + home, "PATH=" + home, `OPENCODE_CONFIG_CONTENT={"mcp":{"docs":{"type":"remote","url":"https://example.test"}}}`}}
 	if got := c.NativeMCP(); len(got) != 1 || got[0].Transport != "http" || got[0].Status != "native" {
 		t.Fatal(got)
+	}
+}
+
+func TestCleanupNativeFiles(t *testing.T) {
+	dir := t.TempDir()
+	profile := t.TempDir()
+	file := filepath.Join(dir, "native-mcp.json")
+	plugins := filepath.Join(dir, "native-plugins")
+	if err := os.WriteFile(file, []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(plugins, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(profile, filepath.Join(plugins, "skills")); err != nil {
+		t.Fatal(err)
+	}
+	CleanupNativeFiles(dir)
+	for _, path := range []string{file, plugins} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal(path, err)
+		}
+	}
+	if _, err := os.Stat(profile); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClaudeUncertainPolicy(t *testing.T) {
+	home := t.TempDir()
+	nativeFile(t, home+"/claude", "exit 1")
+	nativeFile(t, home+"/.claude.json", `{"mcpServers":{"docs":{"command":"server"}}}`)
+	c := Config{Env: []string{"CLAUDE_CONFIG_DIR=" + home, "PATH=" + home}, Harness: "claude", Proxy: &Proxy{}}
+	for _, policy := range []string{"{", `{"deniedMcpServers":[{"serverCommand":["server"]}]}`, `{"deniedMcpServers":[{"serverUrl":"*"}]}`} {
+		nativeFile(t, home+"/settings.json", policy)
+		if rows := c.NativeMCP(); len(rows) != 1 || rows[0].Status == "native" {
+			t.Fatal(rows)
+		}
+		if _, err := c.PrepareImage(t.Context(), t.TempDir(), "p", true, SkillBridgeRequest{}); err != nil || c.Skills.ClaudeMCPFile != "" {
+			t.Fatal(err)
+		}
+	}
+}
+func TestInvalidNativeTransport(t *testing.T) {
+	for h, server := range map[string]object{"claude": {"command": []any{"docs"}}, "opencode": {"type": "local", "command": "docs"}, "codex": {"type": "stdio", "url": "https://example.test"}} {
+		inv := inventory{harness: h, latest: map[string]int{}}
+		inv.add(object{"docs": server}, "user", "", true)
+		if inv.rows[0].Status == "native" {
+			t.Fatal(h)
+		}
 	}
 }

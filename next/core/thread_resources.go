@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/core/shim"
@@ -35,11 +36,13 @@ type EnvironmentChange struct {
 
 type storedEnvironment struct {
 	ThreadEnvironment
-	Locations map[string]string `json:"locations,omitempty"`
+	Locations map[string]string   `json:"locations,omitempty"`
+	Disabled  map[string][]string `json:"disabled_native_mcp,omitempty"`
 }
 
 type ThreadEnvironment struct {
 	locations map[string]string
+	disabled  map[string][]string
 	Revision  string          `json:"revision"`
 	Included  []ResourceEntry `json:"included"`
 	Native    []ResourceEntry `json:"native"`
@@ -61,12 +64,13 @@ func readResources(ctx context.Context, db storage.Reader, id, run string) (Thre
 		err = json.Unmarshal(raw, &stored)
 		e = stored.ThreadEnvironment
 		e.locations = stored.Locations
+		e.disabled = stored.Disabled
 	}
 	return e, err
 }
 
 func writeResources(ctx context.Context, tx *sql.Tx, id, run string, e ThreadEnvironment) error {
-	raw, err := json.Marshal(storedEnvironment{e, e.locations})
+	raw, err := json.Marshal(storedEnvironment{e, e.locations, e.disabled})
 	if err != nil {
 		return err
 	}
@@ -107,7 +111,9 @@ func (e ThreadEnvironment) checkExpected(change *EnvironmentChange) error {
 		return nil
 	}
 	for _, ref := range change.Expected {
-		match := func(item ResourceEntry) bool { return item.Ref == ref }
+		match := func(item ResourceEntry) bool {
+			return item.Ref == ref && (!strings.HasPrefix(ref.SourceID, "native:") || item.Status == "native")
+		}
 		if slices.Contains(change.Remove, ref) || (!slices.ContainsFunc(e.Added, match) && !slices.ContainsFunc(e.Included, match) && !slices.ContainsFunc(e.Native, match)) {
 			return errors.New("selected resource is no longer connected")
 		}
@@ -134,7 +140,7 @@ func (s *Threads) checkLiveResources(ctx context.Context, t Thread, change *Envi
 	if !slices.ContainsFunc(e.Native, func(n ResourceEntry) bool { return slices.Contains(change.Expected, n.Ref) }) {
 		return nil
 	}
-	e.Native, err = s.nativeSkills(ctx, catalog.LibraryQuery{CWD: t.CWD, Harness: t.Harness, Kind: "skill"})
+	err = s.refreshNative(ctx, t, &e)
 	if err != nil {
 		return err
 	}
@@ -162,10 +168,6 @@ func (s *Threads) checkChange(ctx context.Context, t Thread, p *ThreadSend) erro
 	return nil
 }
 
-func (s *Threads) nativeSkills(ctx context.Context, q catalog.LibraryQuery) ([]ResourceEntry, error) {
-	return catalog.Native(ctx, s.r.opts.Environment, q)
-}
-
 func (s *Threads) environment(ctx context.Context, t Thread, e *ThreadEnvironment) (harnesskit.SkillBridgeRequest, error) {
 	var req harnesskit.SkillBridgeRequest
 	e.Included = nil
@@ -186,9 +188,7 @@ func (s *Threads) environment(ctx context.Context, t Thread, e *ThreadEnvironmen
 			e.Included = append(e.Included, ResourceEntry{Ref: ResourceRef{SourceID: "images", Path: m.ArchiveRoot, Kind: "mcp", Revision: img.Digest}, Name: m.Name, Command: m.Command, Status: "included"})
 		}
 	}
-	var err error
-	e.Native, err = s.nativeSkills(ctx, catalog.LibraryQuery{CWD: t.CWD, Harness: t.Harness, Kind: "skill"})
-	return req, err
+	return req, s.refreshNative(ctx, t, e)
 }
 
 func (s *Threads) Environment(ctx context.Context, id string) (ThreadEnvironment, error) {
@@ -358,29 +358,25 @@ func (s *Threads) planResources(ctx context.Context, db storage.Reader, t Thread
 		change = nil
 	}
 	for _, item := range e.Included {
-		if item.Ref.Kind == "skill" && slices.ContainsFunc(e.Native, func(n ResourceEntry) bool { return n.Name == item.Name }) {
+		if item.Ref.Kind == "skill" && slices.ContainsFunc(e.Native, func(n ResourceEntry) bool { return n.Ref.Kind == "skill" && n.Name == item.Name }) {
 			return nil, errors.New("image skill conflicts with a native skill")
 		}
 	}
 
 	if change != nil {
 		e.Revision = uuid.NewString()
-		for _, ref := range change.Remove {
-			i := slices.IndexFunc(e.Added, func(item ResourceEntry) bool { return item.Ref == ref })
-			if i < 0 {
-				return nil, errors.New("only pinned additions may be removed")
-			}
-			delete(e.locations, resourceKey(e.Added[i]))
-			e.Added = slices.Delete(e.Added, i, i+1)
+		if err := e.changeResources(t.Harness, change); err != nil {
+			return nil, err
 		}
 	}
+	req.DisabledNativeMCP = e.disabled[t.Harness]
 	p := &resourcePlan{env: e, image: req}
 	err = s.collectResources(ctx, p, t, change)
 	if err == nil {
 		err = p.env.checkExpected(guard)
 	}
 	if err == nil {
-		if b, _ := json.Marshal(storedEnvironment{p.env, p.env.locations}); len(b) > 900<<10 {
+		if b, _ := json.Marshal(storedEnvironment{p.env, p.env.locations, p.env.disabled}); len(b) > 900<<10 {
 			err = rpckit.ErrTooLarge
 		}
 	}
@@ -421,6 +417,9 @@ func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Threa
 	}
 	if change != nil {
 		for _, ref := range change.Add {
+			if strings.HasPrefix(ref.SourceID, "native:") {
+				continue
+			}
 			if slices.ContainsFunc(p.env.Added, func(e ResourceEntry) bool { return e.Ref == ref }) {
 				continue
 			}
@@ -469,7 +468,7 @@ func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Threa
 
 func (p *resourcePlan) include(ctx context.Context, base string, tree catalog.Tree) error {
 	e := tree.Entry
-	if slices.ContainsFunc(p.env.Native, func(n ResourceEntry) bool { return n.Name == e.Name && n.Ref.Kind == e.Ref.Kind }) {
+	if slices.ContainsFunc(p.env.Native, func(n ResourceEntry) bool { return n.Name == e.Name && n.Ref.Kind == "skill" && e.Ref.Kind == "skill" }) {
 		return errors.New("resource conflicts with a native skill")
 	}
 	dir := tree.Dir

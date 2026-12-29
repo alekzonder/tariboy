@@ -179,6 +179,14 @@ A private launch directory keeps additions out of HOME, project
 settings and other threads. A supported adapter at launch does not imply
 that an active request can change its environment.
 
+Native MCP defaults follow the harness configuration. Core applies exclusions
+at launch through Codex config overrides, Claude server denials and OpenCode
+configuration overlays. OpenCode receives additional skill paths through
+the same overlay so that profile servers remain visible. With restricted
+settings, Claude receives private skill-only plugin directories and a
+private file for enabled profile, local and explicitly approved project
+servers. The shim removes these files on exit.
+
 - Codex checks enabled skill paths. Its bounded first-turn catalog cannot
   substitute for a missing selected skill on resume. Steering keeps the
   current composition and requires matching run and request IDs.

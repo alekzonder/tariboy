@@ -132,6 +132,7 @@ func sessionMain() error {
 	if json.NewDecoder(os.Stdin).Decode(&s) != nil || s.Owner == "" || s.Run == "" {
 		return harnesskit.ErrInvalid
 	}
+	defer harnesskit.CleanupNativeFiles(s.Dir)
 	s.Config.Env = os.Environ()
 	s.Config.StartupLease = lock
 	if s.ProxyURL != "" {

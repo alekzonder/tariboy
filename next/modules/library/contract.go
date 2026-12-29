@@ -50,7 +50,7 @@ func (s *server) register(reg *rpckit.Registry) (moduleproto.Contract, error) {
 			return moduleproto.Contract{}, err
 		}
 	}
-	return moduleproto.NewContract(manifest, "1.1.0", api.Methods())
+	return moduleproto.NewContract(manifest, "1.2.0", api.Methods())
 }
 
 // Encode safe errors before the inner RPC dispatch masks ordinary Go errors.

@@ -9,7 +9,7 @@
   "caller_context": true,
   "apis": {
     "required": {
-      "core": "1.3.0"
+      "core": "1.4.0"
     }
   },
   "permissions": {
@@ -17,7 +17,7 @@
       "core.thread.prepare",
       "core.agent.prepare",
       "core.thread.resources",
-      "core.harness.skills",
+      "core.harness.inventory",
       "core.image.list",
       "core.image.build"
     ]

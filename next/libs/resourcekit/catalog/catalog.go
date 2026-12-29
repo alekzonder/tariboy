@@ -77,7 +77,7 @@ type Catalog struct {
 	Registry    stores.Registry
 	PromptEntry func(id, root, name string) (LibraryEntry, error)
 	LocalImages func(context.Context) ([]imgstore.Entry, error)
-	NativeDirs  func(context.Context, string) (SkillDirs, error)
+	Inventory   func(context.Context, InventoryQuery) (Inventory, error)
 	base        paths.Home
 	env         []string
 	// Resolve an earlier selection independently of the destination thread's cwd.
@@ -91,8 +91,9 @@ func New(base string, env []string) *Catalog {
 
 type source struct {
 	LibrarySource
-	store  stores.Store
-	native []string
+	store   stores.Store
+	native  []string
+	servers []LibraryEntry
 }
 
 func (c *Catalog) myStore() stores.Store {
@@ -113,24 +114,25 @@ func (c *Catalog) sources(ctx context.Context, q LibraryQuery) ([]source, error)
 }
 func (c *Catalog) nativeSources(ctx context.Context, q LibraryQuery) ([]source, error) {
 	var all []source
-	var home map[string][]string
-	var project []string
-	if c.NativeDirs != nil {
-		dirs, err := c.NativeDirs(ctx, q.Harness)
-		if err != nil {
-			return nil, err
-		}
-		home, project = dirs.Home, dirs.Project
+	query := InventoryQuery{Harness: q.Harness, CWD: q.CWD}
+	var data Inventory
+	var err error
+	if c.Inventory != nil {
+		data, err = c.Inventory(ctx, query)
 	} else {
-		home, project = (harnesskit.Config{Env: c.env, Harness: q.Harness}).NativeSkillDirs()
+		data, err = Discover(c.env, query)
 	}
+	if err != nil {
+		return nil, err
+	}
+	home, project := data.Home, data.Project
 	for _, name := range slices.Sorted(maps.Keys(home)) {
 		for _, dir := range home[name] {
 			id := fmt.Sprintf("home:%s:%x", name, sha256.Sum256([]byte(dir)))
 			root := filepath.Dir(dir)
 			label := filepath.Base(root)
 			if strings.Contains(filepath.ToSlash(root), "/plugins/cache/") {
-				label = filepath.Base(filepath.Dir(root))
+				label = filepath.Base(filepath.Dir(root)) + " · " + label
 			}
 			all = append(all, source{
 				LibrarySource: LibrarySource{ID: id, Kind: "home", Name: "HOME · " + name + " · " + label, Harness: name},
@@ -148,7 +150,7 @@ func (c *Catalog) nativeSources(ctx context.Context, q LibraryQuery) ([]source, 
 		}
 		all = append(all, s)
 	}
-	return all, nil
+	return append(all, serverSources(data.Servers, q.CWD)...), nil
 }
 func (c *Catalog) registeredSources(all []source) ([]source, error) {
 	list, err := c.Registry.List()
@@ -375,7 +377,7 @@ func (c *Catalog) Resolve(ctx context.Context, ref ResourceRef, q LibraryQuery) 
 	}
 	all, _ := c.sources(ctx, q)
 	for _, s := range all {
-		if s.ID != ref.SourceID || s.Kind == "images" || s.store.Kind == stores.KindRegistry {
+		if s.ID != ref.SourceID || s.Kind == "native" || s.Kind == "images" || s.store.Kind == stores.KindRegistry {
 			continue
 		}
 		var found Tree
@@ -477,14 +479,7 @@ func (c *Catalog) List(ctx context.Context, q LibraryQuery) (LibraryPage, error)
 			page.Entries = append(page.Entries, e)
 			return true
 		}
-		var issue error
-		if s.Kind == "images" || s.store.Kind == stores.KindRegistry {
-			if q.Kind == "" || q.Kind == "image" {
-				issue = c.images(ctx, s, add)
-			}
-		} else {
-			issue = c.visit(ctx, s, q, "", func(t Tree) bool { return add(t.Entry) })
-		}
+		issue := c.listSource(ctx, s, q, add)
 		if issue != nil {
 			page.Issues = append(page.Issues, LibraryIssue{SourceID: s.ID, Message: issue.Error()})
 		}
@@ -496,4 +491,24 @@ func (c *Catalog) List(ctx context.Context, q LibraryQuery) (LibraryPage, error)
 		return LibraryPage{}, errors.New("library source list exceeds response limit")
 	}
 	return page, nil
+}
+
+func (c *Catalog) listSource(ctx context.Context, s source, q LibraryQuery, add func(LibraryEntry) bool) error {
+	switch {
+	case s.Kind == "native":
+		if q.Kind == "" || q.Kind == "mcp" {
+			for _, entry := range s.servers {
+				if !add(entry) {
+					break
+				}
+			}
+		}
+	case s.Kind == "images" || s.store.Kind == stores.KindRegistry:
+		if q.Kind == "" || q.Kind == "image" {
+			return c.images(ctx, s, add)
+		}
+	default:
+		return c.visit(ctx, s, q, "", func(t Tree) bool { return add(t.Entry) })
+	}
+	return nil
 }

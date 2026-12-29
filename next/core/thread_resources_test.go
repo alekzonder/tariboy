@@ -728,3 +728,60 @@ func TestThreadResourcesSteer(t *testing.T) {
 	}
 	awaitIteration(t, func() bool { done, _ := r.Iterations.Get(ctx, it.ID); return done.Status == "completed" })
 }
+
+func TestThreadNativeMCPToggle(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	home, cwd := t.TempDir(), t.TempDir()
+	o.Environment = []string{"HOME=" + home, "PATH=" + bin + ":/bin:/usr/bin"}
+	if err := os.Mkdir(filepath.Join(home, ".codex"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".codex", "config.toml")
+	const settings = "[mcp_servers.docs]\ncommand = \"echo\"\n"
+	if err := os.WriteFile(path, []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := runtimeForIteration(t, o)
+	create := func() string {
+		th, err := r.Threads.Create(ctx, core.ThreadConfig{CWD: cwd, Harness: "codex", PermissionMode: "default"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return th.ID
+	}
+	check := func(id, status string) core.ThreadEnvironment {
+		e, err := r.Threads.Environment(ctx, id)
+		if err != nil || len(e.Native) != 1 || e.Native[0].Status != status || len(e.Added) != 0 {
+			t.Fatal(e, err)
+		}
+		return e
+	}
+	a, b := create(), create()
+	original := check(a, "native")
+	ref := original.Native[0].Ref
+	disable := core.EnvironmentChange{Revision: original.Revision, Remove: []core.ResourceRef{ref}}
+	if _, err := r.Threads.Configure(ctx, a, disable); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r = runtimeForIteration(t, o)
+	muted := check(a, "muted")
+	check(b, "native")
+	if _, err := r.Threads.Configure(ctx, a, disable); err == nil {
+		t.Fatal("stale revision accepted")
+	}
+	if _, err := r.Threads.SendRequest(ctx, core.ThreadSend{ID: a, Text: "never", Environment: &core.EnvironmentChange{Expected: []core.ResourceRef{ref}}}); err == nil {
+		t.Fatal("muted mention accepted")
+	}
+	if _, err := r.Threads.Configure(ctx, a, core.EnvironmentChange{Revision: muted.Revision, Add: []core.ResourceRef{ref}}); err != nil {
+		t.Fatal(err)
+	}
+	check(a, "native")
+	if data, err := os.ReadFile(path); err != nil || string(data) != settings {
+		t.Fatal("profile changed")
+	}
+}

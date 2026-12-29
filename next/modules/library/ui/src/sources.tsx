@@ -32,6 +32,7 @@ export const sourceTypes: Record<string, string> = {
   url: "Archive",
   registry: "Registry",
   home: "HOME",
+  native: "Native MCP",
   cwd: "CWD",
 };
 const icons: Record<string, typeof Folder> = {

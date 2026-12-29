@@ -35,7 +35,7 @@ func newServer(root string) *server {
 	s := &server{Catalog: c, root: root}
 	c.PromptEntry = s.promptEntry
 	c.LocalImages = localImages
-	c.NativeDirs = nativeDirs
+	c.Inventory = inventory
 	return s
 }
 

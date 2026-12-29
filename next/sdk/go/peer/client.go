@@ -7,7 +7,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
-const Version = "1.3.0"
+const Version = "1.4.0"
 
 type SchemaCoreAgentAgentSnapshot struct {
 	Active       bool     `json:"active"`
@@ -30,6 +30,19 @@ type SchemaCoreAgentPublicAgent struct {
 }
 type SchemaCoreEventAck struct {
 	Id string `json:"id"`
+}
+type SchemaCoreHarnessInventory struct {
+	Home    map[string][]string          `json:"home"`
+	Project []string                     `json:"project"`
+	Servers []SchemaCoreHarnessNativeMCP `json:"servers"`
+}
+type SchemaCoreHarnessNativeMCP struct {
+	Harness   string  `json:"harness"`
+	Name      string  `json:"name"`
+	Plugin    *string `json:"plugin,omitempty"`
+	Scope     string  `json:"scope"`
+	Status    string  `json:"status"`
+	Transport string  `json:"transport"`
 }
 type SchemaCoreHarnessSkillDirs struct {
 	Home    map[string][]string `json:"home"`
@@ -161,6 +174,11 @@ type CoreEventPublishParams struct {
 	Name string          `json:"name"`
 }
 type CoreEventPublishResult SchemaCoreEventAck
+type CoreHarnessInventoryParams struct {
+	Cwd     *string `json:"cwd,omitempty"`
+	Harness *string `json:"harness,omitempty"`
+}
+type CoreHarnessInventoryResult SchemaCoreHarnessInventory
 type CoreHarnessSkillsParams struct {
 	Harness string `json:"harness"`
 }
@@ -335,6 +353,11 @@ type CoreHarnessClient struct {
 	c *rpckit.Peer
 }
 
+func (v CoreHarnessClient) Inventory(ctx context.Context, p CoreHarnessInventoryParams) (CoreHarnessInventoryResult, error) {
+	var out CoreHarnessInventoryResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.harness.inventory", p, &out)
+	return out, err
+}
 func (v CoreHarnessClient) Skills(ctx context.Context, p CoreHarnessSkillsParams) (CoreHarnessSkillsResult, error) {
 	var out CoreHarnessSkillsResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.harness.skills", p, &out)

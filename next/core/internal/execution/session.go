@@ -56,6 +56,12 @@ func launch(ctx context.Context, s SessionSpec, spec *Spec) error {
 	}
 	s.Config.Iteration = s.Policy != ""
 	first := !session || spec.SessionID == "" && spec.ForkSessionID == ""
+	started := false
+	defer func() {
+		if !started {
+			harnesskit.CleanupNativeFiles(s.Dir)
+		}
+	}()
 	prompt, err := s.Config.PrepareImage(ctx, s.Dir, spec.Prompt, first, spec.Image)
 	if err != nil {
 		return err
@@ -84,7 +90,8 @@ func launch(ctx context.Context, s SessionSpec, spec *Spec) error {
 	if err = cmd.Start(); err != nil {
 		return err
 	}
-	go cmd.Wait()
+	started = true
+	go func(dir string) { _ = cmd.Wait(); harnesskit.CleanupNativeFiles(dir) }(s.Dir)
 	return nil
 }
 

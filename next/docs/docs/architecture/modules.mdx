@@ -250,6 +250,13 @@ while its data stays in place. Purging that data can prevent resume.
 
 ## Building images from resources
 
+Module API 1.4 adds `core.harness.inventory`. Library 1.2 requests this
+grant in place of `core.harness.skills`. Review the new method when
+upgrading Library. It returns skill roots and static MCP metadata for an
+installed harness and optional absolute working directory. Callers cannot
+supply config files or environment variables. Native MCP entries have no
+exportable file tree and are omitted from `core.thread.resources`.
+
 Module API 1.3 adds four independent method grants.
 
 - `core.harness.skills` returns the installed harness profile skill directories

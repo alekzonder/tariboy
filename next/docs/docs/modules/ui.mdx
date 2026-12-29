@@ -134,7 +134,7 @@ conversation. See [execution modes](../architecture/iteration-loop.mdx#execution
 Enable the [Library module](index.mdx#library) on the UI Host and on each server
 where you want to use its resources. The host supplies the extension and the
 selected server supplies the data. Reload the page after installing or removing
-the extension. The sidebar link and suggestions require Library API 1.1. The API version is independent
+the extension. The sidebar link and suggestions require Library API 1.2. The API version is independent
 of the distribution version. Choose **Library** in the sidebar and verify the
 server name before making changes. Search all sources or select one first.
 Entries with the same name can come from different sources. Open an entry to
@@ -145,7 +145,7 @@ check its path, revision, contents and available actions.
   copy of a resource and records its origin.
 - HOME and working directory discovery follow the installed harnesses.
   The composer also lists skills from enabled Codex plugins, cached remote
-  Codex plugins and globally configured OpenCode packages. For example,
+  Codex plugins, enabled Claude Code plugins and globally configured OpenCode packages. For example,
   type `$s/brainstorming` and look for the Superpowers source. Discovery
   reads installed files without running plugins.
   Opening Library from a personal thread uses its directory. Choosing another
@@ -167,7 +167,13 @@ body. The description is optional. Only local prompts can be edited or deleted.
 Use **Copy to My Library** on another source to create an independent file.
 Review the name before confirming deletion.
 
-In a message composer, type `$` to search names and descriptions. Each result
+**Native MCP** shows declarations from installed harnesses on the selected server.
+Choose a working directory to include project settings. Library shows the
+transport and source. **Enabled by default** describes the configuration.
+Authentication, trust and server startup can still affect tool availability.
+**Disabled in settings** and **Unverified** entries stay visible here.
+
+In a message composer, type `$` to search names, sources and descriptions. Each result
 shows the type and source. Name matches come first. Narrow the results with
 `$skills/` or `$s/`, `$prompts/` or `$p/`, and `$mcp/` or `$m/`. Arrow keys
 move the selection. Use Tab, Enter or a click to apply it. For example,
@@ -183,8 +189,11 @@ future use in the thread. Review the [local command](../security-controls.mdx#li
 and its arguments before allowing MCP. Cancel keeps the draft.
 
 Open **Skills** or **MCP** to connect without a message in an idle, compatible
-thread. Only added resources can be disconnected. Native and image resources
-remain included. Give a local copy a new name to resolve a conflict.
+thread. Use **Disable** on a native MCP server to exclude it from this
+thread, including before the first send. **Enable** restores the harness
+default. Other threads and the profile are unchanged. Only enabled servers
+appear in `$m/`. Mentioning one requires no additional command approval.
+Native skills and image resources remain included. Give a local copy a new name to resolve a conflict.
 If the current turn cannot accept changes, leave the selection in the draft
 and send manually after it finishes. A persistent session keeps connected
 resources for automatic runs too. Fresh additions apply to one manual run.

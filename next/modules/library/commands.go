@@ -11,13 +11,13 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
-func nativeDirs(ctx context.Context, harness string) (library.SkillDirs, error) {
-	var out library.SkillDirs
+func inventory(ctx context.Context, q library.InventoryQuery) (library.Inventory, error) {
+	var out library.Inventory
 	peer := rpckit.PeerFromContext(ctx)
 	if peer == nil {
 		return out, nil
 	}
-	err := peer.Call(ctx, "core.harness.skills", map[string]string{"harness": harness}, &out)
+	err := peer.Call(ctx, "core.harness.inventory", q, &out)
 	return out, err
 }
 

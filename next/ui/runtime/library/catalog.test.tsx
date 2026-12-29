@@ -131,7 +131,7 @@ function setup() {
     connection: () => ({
       status: "connected",
       profileId: state.profileId,
-      apis: { core: "1.13.0", library: state.compatible ? "1.1.0" : undefined },
+      apis: { core: "1.13.0", library: state.compatible ? "1.2.0" : undefined },
     }),
     rpc: () => ({ call }),
     useRead: (

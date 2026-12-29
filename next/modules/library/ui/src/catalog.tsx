@@ -1,3 +1,4 @@
+import { nativeMCP } from "./api";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button, SearchInput, Select, Skeleton } from "@tariboy/design-system";
 import {
@@ -45,6 +46,12 @@ type Kind = keyof typeof kinds;
 const kindOf = (e: Entry): Kind =>
   e.ref.kind === "image" ? "image-source" : (e.ref.kind as Kind);
 function state(e: Entry) {
+  if (nativeMCP(e))
+    return e.status === "native"
+      ? "Enabled by default"
+      : e.status === "disabled"
+        ? "Disabled in settings"
+        : "Unverified";
   if (e.ref.kind === "image") return e.status === "remote" ? "Pull" : "Ready";
   if (e.ref.kind === "image-source") return "Build";
   return e.writable ? "Editable" : "Read only";
@@ -257,6 +264,18 @@ export function Catalog(props: Props) {
               parent={selected}
               done={done}
             />
+          ) : selected && nativeMCP(selected) ? (
+            <section className="lib-detail">
+              <h2>{selected.name}</h2>
+              <p>
+                {selected.description} · {state(selected)}
+              </p>
+              <p>
+                {selected.status === "native"
+                  ? "Use the MCP panel in a thread to disable this server for that thread."
+                  : "Check the harness settings and project permissions. Availability cannot be changed here."}
+              </p>
+            </section>
           ) : selected ? (
             <Detail
               key={JSON.stringify([selected.ref, version])}

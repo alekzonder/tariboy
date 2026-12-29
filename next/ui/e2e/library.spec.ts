@@ -108,6 +108,14 @@ test("Library selection, MCP review and image creation stay on the selected serv
       ],
     });
     writeFileSync(cwd + "/check-attachments", "");
+    const profile = resolve(cwd, "../.config/opencode");
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(
+      profile + "/opencode.json",
+      JSON.stringify({
+        mcp: { nativeDocs: { type: "local", command: ["private-marker"] } },
+      }),
+    );
     stage("create thread");
     const { id } = await server.thread.create({
       cwd,
@@ -126,8 +134,29 @@ test("Library selection, MCP review and image creation stay on the selected serv
       page.getByRole("button", { name, exact: typeof name === "string" });
     await page.getByRole("link", { name: /Check changes/ }).click();
     const input = page.getByRole("textbox", { name: "Message" });
+    stage("native MCP");
+    await input.fill("$m/nativeD");
+    await expect(
+      page.getByRole("option", { name: /nativeDocs/ }),
+    ).toBeVisible();
+    await input.fill("");
+    await button(/^MCP/).click();
+    await button(/nativeDocs.*Disable/).click();
+    await expect(button(/nativeDocs.*Enable/)).toBeVisible();
+    await button("Close").click();
+    await input.fill("$m/nativeD");
+    await expect(page.getByText("No matches.", { exact: false })).toBeVisible();
+    await input.fill("");
+    await button(/^MCP/).click();
+    await button(/nativeDocs.*Enable/).click();
+    await expect(button(/nativeDocs.*Disable/)).toBeVisible();
+    await button("Close").click();
     stage("create prompt");
     await link.click();
+    await button(/nativeDocs.*Enabled by default/).click();
+    await expect(page.getByText(/Use the MCP panel/)).toBeVisible();
+    await expect(page.getByText(/private-marker/)).toHaveCount(0);
+    await button("Back to results").click();
     await button(/rollout.*team/).click();
     await button("Copy to My Library").click();
     await button("Save prompt").click();

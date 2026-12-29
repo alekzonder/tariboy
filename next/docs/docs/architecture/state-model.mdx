@@ -248,6 +248,11 @@ files from `mcp-snapshots/REVISION`. Snapshots are shared across threads
 and retained after detach. Native discovery and the image digest stay separate.
 Forks, new Fresh sessions and reset sessions start without the old additions.
 
+The resource record also keeps native MCP exclusions by harness and server
+name. They survive a restart and temporary removal from the profile.
+A new thread starts with no exclusions. The native inventory stores only
+metadata. Its references identify declarations, without pinning commands.
+
 Pending selections stay in the operator’s browser, scoped to the verified
 server address, installation, principal and draft. An automatic run cannot
 consume a draft or grant MCP approval.
