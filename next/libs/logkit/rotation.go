@@ -1,6 +1,7 @@
 package logkit
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -269,4 +270,14 @@ func (l *Log) Close() error {
 		l.file = nil
 	}
 	return errors.Join(err, l.dir.Close())
+}
+
+// WriteJSON appends one JSON line to a dedicated rotating file. The caller
+// must restrict fields before writing. Do not mix with the system logger.
+func (l *Log) WriteJSON(record any) error {
+	data, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	return l.write(append(data, '\n'))
 }
