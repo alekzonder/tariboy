@@ -1,62 +1,41 @@
-.tariboy .studio .agent-thread {
+.tariboy .studio .agent-layout {
   .env-lock:empty {
     display: none;
   }
-  .agent-bar {
-    flex-wrap: nowrap;
-    gap: 6px;
-    padding: 8px 18px;
-    min-height: 48px;
-    .plain {
-      min-height: 32px;
-    }
-  }
-  .thread-switch {
+  container-name: agent;
+  .agent-title {
+    flex: 1;
+    display: flex;
+    align-items: center;
     min-width: 0;
-    font-size: 14px;
-    strong {
-      font-weight: 540;
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-    }
   }
-  .agent-bar svg,
-  .agent-state,
-  .auto-rule,
-  .agent-bar .icon {
-    flex-shrink: 0;
+  .agent-topic {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 8px;
   }
-  .agent-state {
-    margin-inline: 5px;
-    font-size: 12px;
-  }
-  .auto-rule {
-    margin-left: auto;
-    color: var(--tb-color-muted);
+  .agent-option {
+    anchor-name: --thread-actions;
   }
   .actions-menu {
     inset: 103px 14px auto auto;
   }
-  .run-links {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    margin-top: 12px;
-    button {
-      min-height: 34px;
-    }
-    .outlined {
-      margin-left: auto;
+  @supports (position-anchor: --thread-actions) {
+    .actions-menu {
+      position-anchor: --thread-actions;
+      inset: anchor(bottom) anchor(right) auto auto;
     }
   }
-  .thread-switch:disabled {
-    color: var(--tb-color-muted);
-    opacity: 1;
+  .agent-frame {
+    display: flex;
+    flex: 1;
+    min-height: 0;
   }
   .agent-chat {
     display: flex;
+    min-width: 0;
+    container-type: inline-size;
     flex-direction: column;
     min-height: 0;
     flex: 1;
@@ -67,88 +46,246 @@
       order: 2;
     }
   }
-  .destination,
-  .failure-log {
+  .agent-bar {
     display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 4px;
-    font-size: 13px;
-    width: min(var(--tb-conversation), calc(100% - 48px));
-    margin: 0 auto 8px;
-    color: var(--tb-color-muted);
-  }
-  .failure-log {
-    width: fit-content;
-  }
-  .studio-start {
-    overflow: auto;
-    min-height: 0;
-    flex: 1;
-  }
-  .studio-center {
-    .conversation {
-      height: auto;
+    flex-wrap: nowrap;
+    svg,
+    .agent-state {
+      flex-shrink: 0;
     }
+    .thread-switch {
+      min-width: 0;
+      font-size: var(--tb-text-panel);
+      gap: 8px;
+      padding: 0 6px;
+      margin-left: -6px;
+      strong {
+        font-weight: 540;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+    }
+    flex: none;
+    align-items: center;
+    padding: 10px 24px;
+    gap: 4px;
+    border-bottom: 1px solid var(--tb-color-frame);
+    .agent-state {
+      font-size: var(--tb-text-label);
+      margin-inline: 8px;
+    }
+    .auto-rule {
+      color: var(--tb-color-muted);
+      margin-left: auto;
+    }
+    .auto-rule span,
+    .agent-option span {
+      display: none;
+    }
+    > button:not(.thread-switch) {
+      min-width: 36px;
+      min-height: 36px;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    svg {
+      width: 17px;
+      height: 17px;
+    }
+  }
+  .history-mode {
+    display: none;
+    align-items: center;
+    gap: 4px;
+    button {
+      flex: 1;
+      min-height: 36px;
+      justify-content: center;
+      font-size: var(--tb-text-label);
+      font-weight: 500;
+      gap: 7px;
+      color: var(--tb-color-muted);
+    }
+    [aria-pressed="true"] {
+      background: var(--tb-color-selected);
+      color: var(--tb-color-ink);
+    }
+  }
+  .history-dock {
+    width: 288px;
+    padding: 6px;
+    background: var(--tb-color-sidebar);
+    border-left: 1px solid var(--tb-color-frame);
+
+    min-height: 0;
+    overflow: auto;
+  }
+  .agent-body {
+    display: contents;
+  }
+  .agent-hint {
+    align-self: center;
+    width: min(var(--tb-conversation), calc(100% - 48px));
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    align-items: center;
+    color: var(--tb-color-secondary);
+    font-size: var(--tb-text-label);
+    margin-block: 4px 8px;
+    overflow-wrap: anywhere;
+    button {
+      min-height: 34px;
+    }
+  }
+  .agent-body[data-held="true"] .meta .activity {
+    display: none;
+  }
+  .agent-body[data-first="true"] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    min-height: 0;
+    overflow: auto;
+    flex: 1;
     .feed-shell {
       display: none;
     }
-    .saved-task {
-      margin: 14px auto;
-      color: var(--tb-color-secondary);
+    h1 {
+      font-size: var(--tb-text-title);
+      text-align: center;
+      overflow-wrap: anywhere;
+      margin: 0 12px 24px;
     }
+    .agent-saved {
+      order: 3;
+      min-height: 44px;
+    }
+    textarea::placeholder {
+      color: var(--tb-color-hint);
+    }
+  }
+  &[data-live="true"] .column .step:has(+ .chat-status) summary {
+    color: var(--tb-color-success);
+  }
+  &[data-live="true"] .column .step + .chat-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .agent-return {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    gap: 12px;
+    padding: 12px 12px 24px;
+  }
+}
+@container agent (max-width:899px) {
+  .tariboy .studio .agent-layout .history-dock {
+    display: none;
+  }
+  .tariboy .studio .agent-layout .agent-frame[data-history="true"] {
+    flex-direction: column;
+    .agent-chat {
+      flex: none;
+    }
+    .agent-body {
+      display: none;
+    }
+    .history-dock {
+      display: block;
+      width: 100%;
+      padding: 0;
+      flex: 1;
+      border: 0;
+      background: var(--tb-color-canvas);
+    }
+  }
+  .tariboy .studio .agent-layout .history-mode {
+    display: flex;
+    padding: 4px 12px;
   }
 }
 @container (max-width:620px) {
-  .tariboy .studio .agent-thread {
-    .agent-bar {
-      gap: 2px;
-      padding: 6px;
+  .tariboy .studio .agent-layout {
+    .agent-topic {
+      gap: 3px;
+    }
+    .agent-title {
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      padding-inline: 6px;
+      position: relative;
       min-height: 44px;
     }
-    .run-links button {
-      flex: 1 0 auto;
+
+    .agent-bar {
+      gap: 0;
+      padding: 6px 8px;
+      width: 100%;
+      margin: 0;
+      .thread-switch {
+        font-size: var(--tb-text-body);
+        min-height: 24px;
+        max-width: 100%;
+        padding: 0;
+        margin: 0;
+        &::after {
+          content: "";
+          position: absolute;
+          inset: 0;
+        }
+      }
+      .thread-switch strong {
+        white-space: normal;
+        text-align: left;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow-wrap: anywhere;
+      }
+      > button:not(.thread-switch) {
+        width: 44px;
+        min-height: 44px;
+      }
+      .agent-state {
+        font-size: var(--tb-text-caption);
+        margin: 0;
+      }
     }
-    .agent-state {
-      margin-inline: 2px;
-      font-size: 11px;
-    }
-    .auto-rule span,
-    .agent-option span,
-    .thread-switch svg:first-child {
-      display: none;
-    }
-    .thread-switch,
-    .auto-rule,
-    .agent-option {
-      padding: 6px;
-    }
-    .destination {
+
+    .agent-hint {
       width: calc(100% - 24px);
-      font-size: 12px;
     }
-    .actions-menu {
-      top: 103px;
+    .history-mode button,
+    .agent-hint button {
+      min-height: 44px;
     }
   }
 }
-.tariboy .studio .agent-thread-pages {
-  .agent-history {
-    overflow-y: auto;
-    max-height: calc(100dvh - 200px);
-    overscroll-behavior: contain;
-    @media (max-width: 360px) {
-      .item {
-        padding: 6px 8px;
-      }
+
+@container agent (min-width:900px) {
+  .tariboy
+    .studio
+    .agent-layout
+    .history-dock:has(.inspect-run[data-logs="true"]) {
+    width: 364px;
+  }
+}
+@media (max-width: 620px) {
+  .tariboy .studio .agent-layout {
+    dialog button:not([role="checkbox"]),
+    .actions-menu button,
+    .agent-return button {
+      min-height: 44px;
     }
-  }
-  .agent-history:has(+ .thread-pages) {
-    height: 408px;
-  }
-  .thread-pages {
-    border-top: 1px solid var(--tb-color-frame);
-    padding-top: 8px;
-    margin: 8px 0 0;
   }
 }

@@ -100,24 +100,32 @@ personal Threads list is separate.
    Under **Run**, choose **Fresh** for a new conversation each time or
    **Persistent** to resume a compatible session.
 4. **Create agent** opens the first task without starting work. Send a
-   message or choose **Run with saved instructions**. Each new task starts
+   message or choose **Run saved instructions**. Each new task starts
    an iteration. A follow-up during active work stays in the same iteration
    when the harness supports steering. Answer permission requests and
    cancel the current turn in the conversation. If a reply is lost, check
    the current requests and history before deciding whether to repeat it.
 
+The inspector shows **Threads** and **Runs** beside the conversation.
+On narrow screens switch between **Thread** and **History**.
 Select the thread title to browse the agent’s conversations. Opening an
 earlier thread leaves active work alone. Use **View active thread** or
 **View latest thread** to return. With **Fresh**, the next message starts
-without previous messages. **Continue from here** asks a compatible harness
+without previous messages. **Branch from here** asks a compatible harness
 to create a separate thread with the selected context. With **Persistent**,
 a successful fork becomes the saved conversation for subsequent launches.
 
-Choose **Actions** → **Run history** for triggers, status, logs and a link
-to the corresponding thread. Both lists show six entries per page. Use
+If a Fresh run ends with an unsent draft, choose **Start new thread** or
+**Branch from here** before sending. If delivery is unconfirmed, check the
+history before retrying. The UI never retries automatically.
+
+Open **Runs** or **Actions** → **Run history** for triggers, status, logs and a link
+to the corresponding thread. The two lists keep their pages independently
+and show six entries per page. Use
 **Older** and **Newer** to change pages. A plus sign after the page count
 means the server may have more results. Process modes show output or the
-journal. File upload is available on standalone session threads.
+journal. Session agents on Core API 1.17 or later support [files](#attach-files-in-threads)
+on the first message, active follow-ups and branches.
 
 Use **Agent settings** to edit later runs. If the pinned image cannot be
 inspected, you can still remove existing grants. Save those changes separately.
@@ -284,13 +292,13 @@ An upload can finish while live updates are disconnected. When you see
 **Files uploaded. Review and send.**, check your message and press Send
 again after reconnection. Keep the conversation open and the file selection
 unchanged to reuse the upload until it expires. If the upload fails, use
-**Retry upload**.
+**Retry upload and send**.
 
 Each message accepts up to eight files, 25 MiB each and 50 MiB in total.
 Expand a file in the conversation to copy its absolute path on the server.
 The harness may request permission to read it. Deleting the thread removes
 its [files](../architecture/state-model.mdx#thread-attachments).
-Attachments require Core API 1.9 on the selected daemon.
+Personal threads require Core API 1.9 for uploads. Agent threads require 1.17.
 
 ## Secure servers
 

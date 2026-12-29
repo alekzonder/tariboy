@@ -1,0 +1,63 @@
+.tariboy .studio .conversation {
+  .column {
+    gap: 16px;
+    padding-top: 24px;
+  }
+  .bubble {
+    max-width: min(94%, 600px);
+  }
+  .step summary {
+    min-height: 32px;
+  }
+  .permission button small {
+    font: inherit;
+    color: inherit;
+  }
+  @container (max-width:620px) {
+    .column {
+      padding-block: 10px;
+    }
+    .step summary,
+    .permission button,
+    .attachment-warning button {
+      min-height: 44px;
+    }
+    .thread-model {
+      min-height: 44px;
+    }
+  }
+}
+@media (max-height: 760px) {
+  .tariboy .studio .conversation .compose form {
+    textarea {
+      min-height: 28px;
+      max-height: clamp(48px, 100dvh - 520px, 128px);
+      overflow-y: auto;
+    }
+    .attachments {
+      max-height: clamp(44px, 100dvh - 544px, 94px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+  }
+}
+@media (max-height: 620px) {
+  .tariboy .studio .conversation .compose form textarea:placeholder-shown {
+    height: 28px;
+  }
+}
+
+@media (max-height: 620px) {
+  .tariboy .studio .conversation .compose form {
+    .attachments:has(+ .file-count[aria-expanded="false"]) {
+      display: none;
+    }
+    .attachments:has(.attachment:nth-child(2)) {
+      max-height: 64px;
+      scroll-snap-type: y proximity;
+      .attachment {
+        scroll-snap-align: start;
+      }
+    }
+  }
+}

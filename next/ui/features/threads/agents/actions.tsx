@@ -9,7 +9,7 @@ import {
 import { CalendarClock, Settings2, History } from "lucide-react";
 import { serverName, useServers, useMutation } from "@tariboy/ui-sdk";
 import type { CoreIterationStartParams } from "@tariboy/core-client";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { RpcError } from "@tariboy/client";
 import { rejected } from "../delivery";
 import {
@@ -62,12 +62,15 @@ export function useAgentActions(
   }
   return {
     error,
+    clearError: () => fail(undefined),
     blocked,
     running,
     conflict,
     run: (
       prompt: string,
       environment?: CoreIterationStartParams["environment"],
+      batchId?: string,
+      newThread?: boolean,
     ) => {
       if (!running && !conflict)
         return execute(() =>
@@ -75,6 +78,8 @@ export function useAgentActions(
             name,
             prompt,
             ...(environment && { environment }),
+            ...(batchId && { attachment_batch_id: batchId }),
+            ...(newThread && { new_thread: true }),
             ...(agent.session_policy === "persistent" &&
               agent.current_thread_id && {
                 expected_thread_id: agent.current_thread_id,
@@ -82,9 +87,15 @@ export function useAgentActions(
           }),
         );
     },
-    fork: (id: string, prompt: string) => {
+    fork: (id: string, prompt: string, batchId?: string) => {
       if (!running && !conflict && prompt)
-        return execute(() => fork.mutate({ id, prompt }));
+        return execute(() =>
+          fork.mutate({
+            id,
+            prompt,
+            ...(batchId && { attachment_batch_id: batchId }),
+          }),
+        );
     },
     stop: () => execute(() => stop.mutate({ name })),
     cancel: () => {
@@ -126,6 +137,13 @@ export function AgentControls({
     "Automatic runs" | "Agent details" | "Stop agent"
   >();
   const menu = useRef<HTMLDivElement>(null);
+  const automaticTrigger = useRef<HTMLButtonElement>(null);
+  const previous = useRef(dialog);
+  useLayoutEffect(() => {
+    if (!dialog && previous.current === "Automatic runs")
+      automaticTrigger.current?.focus();
+    previous.current = dialog;
+  }, [dialog]);
   function invoke(action: () => void) {
     menu.current?.hidePopover?.();
     open(undefined);
@@ -145,6 +163,7 @@ export function AgentControls({
   return (
     <>
       <Button
+        ref={automaticTrigger}
         className="auto-rule"
         disabled={blocked}
         aria-label={"Automatic runs: " + automatic}
@@ -254,7 +273,9 @@ export function AgentControls({
               </Button>
             </>
           )}
-          <Button onClick={close}>Cancel</Button>
+          <Button onClick={close}>
+            {dialog === "Automatic runs" ? "Close" : "Cancel"}
+          </Button>
         </Panel>
       )}
     </>

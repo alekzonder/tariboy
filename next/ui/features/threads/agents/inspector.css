@@ -1,0 +1,232 @@
+.tariboy .studio .thread-inspector {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding-inline: var(--tb-space-12);
+  font-size: var(--tb-text-label);
+  overflow-wrap: anywhere;
+  .history-tabs {
+    display: flex;
+    flex: none;
+    gap: 4px;
+    padding-block: 10px;
+    border-bottom: 1px solid var(--tb-color-frame);
+    margin-bottom: 8px;
+    button {
+      flex: 1;
+      min-height: 36px;
+      justify-content: center;
+      gap: 8px;
+      font-size: var(--tb-text-label);
+      font-weight: var(--tb-weight-medium);
+      color: var(--tb-color-secondary);
+    }
+    [aria-pressed="true"] {
+      background: var(--tb-color-selected);
+      color: var(--tb-color-ink);
+    }
+  }
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+  .inspect-list,
+  .agent-thread-pages {
+    flex: 1;
+    min-height: 0;
+  }
+  .agent-thread-pages {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .agent-history {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    max-height: none;
+    height: auto;
+    gap: 4px;
+    p {
+      margin: 12px;
+      color: var(--tb-color-secondary);
+    }
+    .item {
+      flex: none;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      padding: 10px 12px;
+      gap: 4px;
+      min-height: 64px;
+      font-size: var(--tb-text-item);
+      strong {
+        font-weight: var(--tb-weight-section);
+      }
+      strong,
+      small {
+        white-space: normal;
+        text-align: left;
+        overflow-wrap: anywhere;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      &:focus-visible {
+        outline-offset: -2px;
+      }
+      &[aria-current] {
+        background: var(--tb-color-selected);
+      }
+      &[aria-current] strong,
+      &:focus-visible strong {
+        display: block;
+      }
+      small {
+        grid-column: 1/-1;
+      }
+      small,
+      span {
+        color: var(--tb-color-secondary);
+        font-size: var(--tb-text-caption);
+      }
+    }
+  }
+  .thread-pages {
+    border-top: 1px solid var(--tb-color-frame);
+    padding-top: 8px;
+    flex: none;
+    margin: 8px 0;
+    font-variant-numeric: tabular-nums;
+    button {
+      min-height: 36px;
+      font-size: var(--tb-text-label);
+    }
+  }
+  .inspect-error,
+  .inspect-run {
+    overflow: auto;
+    padding: 4px 8px 16px;
+    button {
+      margin-block: 8px;
+      min-height: 36px;
+      font-size: var(--tb-text-label);
+    }
+  }
+  .inspect-run {
+    h3 {
+      font-size: var(--tb-text-panel);
+      font-weight: var(--tb-weight-section);
+      margin: 12px 0;
+    }
+    dl > div {
+      display: contents;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      gap: 10px 16px;
+      margin-bottom: 16px;
+    }
+    dt {
+      width: auto;
+      white-space: nowrap;
+    }
+    dt,
+    small {
+      font-size: var(--tb-text-label);
+      color: var(--tb-color-secondary);
+    }
+    dd {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      margin: 0;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: var(--tb-text-label);
+    }
+    .inspect-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 16px;
+    }
+    summary {
+      cursor: pointer;
+      padding-block: 12px;
+      color: var(--tb-color-secondary);
+    }
+    .inspect-thread {
+      display: contents;
+      small,
+      strong {
+        flex-basis: 100%;
+      }
+      small {
+        border-top: 1px solid var(--tb-color-frame);
+        padding-top: 12px;
+      }
+      strong {
+        font-size: var(--tb-text-body);
+        font-weight: var(--tb-weight-section);
+      }
+    }
+  }
+  @media (max-height: 620px) {
+    .inspect-run {
+      padding-block: 0;
+      button {
+        margin-block: 4px;
+      }
+      h3,
+      dl {
+        margin-block: 8px;
+      }
+      dl {
+        row-gap: 6px;
+      }
+      &[data-logs="true"] dl {
+        display: none;
+      }
+    }
+  }
+  @container agent (max-width:899px) {
+    .history-tabs {
+      padding-block: 0;
+      [aria-pressed="true"] {
+        background: transparent;
+        border-radius: 0;
+        box-shadow: inset 0 -2px var(--tb-color-primary);
+      }
+    }
+    .history-tabs button,
+    .inspect-run button,
+    .inspect-error button,
+    .thread-pages button {
+      min-height: 44px;
+    }
+  }
+}
+
+.tariboy .studio .thread-inspector .item [data-status="running"] {
+  color: var(--tb-color-success);
+  font-weight: var(--tb-weight-section);
+}
+.tariboy .studio .inspector .thread-inspector {
+  padding: 0;
+  .history-tabs button {
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  .agent-history .item {
+    padding-inline: 6px;
+  }
+  .thread-pages {
+    flex-wrap: wrap;
+  }
+}

@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { daemon } from "./daemons";
 
@@ -101,14 +101,22 @@ test("Agents open the latest thread after reviewing history and a personal threa
       return { title, run: latest.id };
     }
 
+    await page.getByLabel("Choose files").setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Test notes"),
+    });
     const first = await run("Review the tests");
+    const paths = globSync(server.base + "/attachments/attachment_*/*");
+    expect(paths).toHaveLength(1);
+    expect(readFileSync(paths[0], "utf8")).toBe("Test notes");
     expect(dropped).toBe(true);
     simulateLoss = false;
     const latest = await run("Review the docs");
     expect(latest.run).not.toBe(first.run);
     await button("Threads: " + latest.title).click();
     await page
-      .getByRole("dialog")
+      .getByRole("complementary", { name: "History" })
       .getByText(first.title, { exact: true })
       .click();
     await expect(button("Threads: " + first.title)).toBeVisible();
@@ -126,7 +134,7 @@ test("Agents open the latest thread after reviewing history and a personal threa
     await expect(button("Threads: " + latest.title)).toBeVisible();
     await button("Threads: " + latest.title).click();
     await page
-      .getByRole("dialog")
+      .getByRole("complementary", { name: "History" })
       .getByText(first.title, { exact: true })
       .click();
     const threads = page.getByRole("navigation", { name: "Recent threads" });

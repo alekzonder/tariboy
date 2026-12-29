@@ -1,4 +1,4 @@
-import type { RpcClient } from "@tariboy/client";
+import { RpcError, type RpcClient } from "@tariboy/client";
 import type {
   CoreAgentGetResult as Agent,
   CoreThreadGetResult as Thread,
@@ -17,7 +17,11 @@ export type State =
   | "permission"
   | "failed"
   | "reset"
-  | "offline";
+  | "offline"
+  | "long"
+  | "uploadError"
+  | "process"
+  | "canceled";
 const image = {
   name: "engineering",
   tags: ["stable"],
@@ -62,6 +66,13 @@ function conversation(agent: Agent, title: string, events: Event[] = []) {
 }
 type Chat = ReturnType<typeof conversation>;
 function member(name: string, state: State) {
+  const live = [
+    "working",
+    "permission",
+    "process",
+    "uploadError",
+    "long",
+  ].includes(state);
   const agent: Agent = {
     name,
     image: "engineering:stable",
@@ -71,10 +82,10 @@ function member(name: string, state: State) {
     model: "GPT-5.4",
     effort: "medium",
     permission_mode: "ask",
-    execution_mode: "session",
+    execution_mode: state === "process" ? "exec" : "session",
     cwd: "/projects/tariboy",
     session_policy: state === "fresh" ? "fresh" : "persistent",
-    running: state === "working" || state === "permission",
+    running: live,
     interval_seconds: 1800,
     reset_required: state === "reset",
     prompt: "Review the latest changes and report any failing tests.",
@@ -83,6 +94,13 @@ function member(name: string, state: State) {
     agent,
     state === "first" ? "" : "Preserve the timeout",
   );
+  if (state === "long")
+    current.thread.title =
+      "Preserve the timeout when changing the model for workspaces with custom session defaults";
+  if (state === "process") {
+    current.thread.title = "Run the timeout regression";
+    current.thread.execution_mode = "exec";
+  }
   const chats = [current];
   const runs: Run[] = [];
   function record(
@@ -92,12 +110,20 @@ function member(name: string, state: State) {
     started_at: string,
   ) {
     const { thread } = chat;
-    const id = String(40 + runs.length);
+    const id =
+      name === "developer"
+        ? String(40 + runs.length)
+        : name + "-" + (runs.length + 1);
     runs.unshift({
       id,
       agent: name,
       thread_id: thread.id,
       digest: agent.digest,
+      cwd: agent.cwd,
+      harness: agent.harness,
+      model: agent.model,
+      execution_mode: agent.execution_mode,
+      session_policy: agent.session_policy,
       trigger,
       status,
       started_at,
@@ -161,13 +187,23 @@ function member(name: string, state: State) {
     );
     if (agent.session_policy === "persistent")
       record(current, "Mail", "completed", "Today, 10:12");
-    const live = state === "working" || state === "permission";
+
     record(
       current,
       "Manual",
       live ? "running" : state === "failed" ? "failed" : "completed",
       "Today, 10:34",
     );
+    if (state === "long") {
+      add(
+        "user",
+        "Проверь, что после смены модели сохраняется таймаут для проекта с длинным именем.",
+      );
+      add(
+        "message",
+        "The affected project is `workspace_with_a_custom_request_timeout_and_workspace_specific_agent_configuration`. The update currently replaces the saved value.",
+      );
+    }
     add("user", "Fix the update and add a regression test.");
     add("tool", "", {
       Detail: "Read the update handler",
@@ -192,10 +228,13 @@ function member(name: string, state: State) {
               decision: "allow",
               scope: "once",
             },
-            { id: "no", label: "Deny", decision: "deny", scope: "once" },
+            { id: "no", label: "Deny once", decision: "deny", scope: "once" },
           ],
         }),
       ];
+    } else if (state === "canceled") {
+      thread.reason = "cancelled";
+      runs[0].status = "stopped";
     } else if (state === "failed") {
       thread.status = "failed";
       add("error", "", { Status: "failed", Detail: "model_not_found" });
@@ -230,6 +269,9 @@ export function preview(state: State) {
     member("reviewer", "fresh"),
     member("docs-writer", "first"),
   ];
+  const uploads = source.threadAttachments("A");
+  const staged = new Map<string, string>();
+  let interruptUpload = state === "uploadError";
   const listeners = new Set<() => void>();
   let revision = BigInt(1);
   function update() {
@@ -268,18 +310,19 @@ export function preview(state: State) {
     client_request_id?: string,
   ) {
     if (!chat.thread.request_id) {
+      const title =
+        text
+          .split(/^Attachments \(attachment_/m, 1)[0]
+          .trim()
+          .slice(0, 55) || "Review attachments";
       if (
         chat.thread.title &&
         (m.fork || m.agent.current_thread_id !== chat.thread.id)
       ) {
-        chat = conversation(
-          m.agent,
-          text.slice(0, 55),
-          m.fork ? [...chat.events] : [],
-        );
+        chat = conversation(m.agent, title, m.fork ? [...chat.events] : []);
         m.chats.unshift(chat);
       }
-      chat.thread.title ||= text.slice(0, 55);
+      chat.thread.title ||= title;
       m.record(chat, m.fork ? "Fork" : "Manual", "running", "Just now");
       m.fork = false;
     }
@@ -324,8 +367,33 @@ export function preview(state: State) {
       return m.runs.slice(m.runs.findIndex((r) => r.id === after) + 1);
     if (method === "core.iteration.get")
       return members.flatMap((m) => m.runs).find((run) => run.id === id);
-    if (method === "core.iteration.logs")
-      return "Run " + id + " · /projects/tariboy";
+    if (
+      method === "core.iteration.logs" ||
+      method === "core.iteration.output"
+    ) {
+      const owner = members.find((m) => m.runs.some((run) => run.id === id));
+      const run = owner?.runs.find((run) => run.id === id);
+      if (!run) return;
+      const title = findChat(run.thread_id ?? "")?.thread.title;
+      const text = [
+        run.started_at + " · " + run.trigger,
+        run.agent + " · " + run.cwd,
+        title,
+        run === owner?.runs[0] && run.status !== "failed"
+          ? "go test ./core -run TestAgentPatch"
+          : "",
+        run.status === "failed"
+          ? "Selected model unavailable."
+          : run.status === "running"
+            ? "Running…"
+            : run.status === "stopped"
+              ? "Stopped by user."
+              : "Completed.",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      return method === "core.iteration.output" ? { text } : text;
+    }
   }
   const base = source.client("A");
   const client: RpcClient = {
@@ -351,7 +419,7 @@ export function preview(state: State) {
         if (events.length)
           next({
             id,
-            run_id: chat.thread.run_id ?? "",
+            run_id: chat.thread.run_id ?? chat.thread.iteration_id ?? "",
             events,
             seq: BigInt(cursor),
             gap: false,
@@ -365,13 +433,40 @@ export function preview(state: State) {
     },
     async call<T>(...args: Parameters<typeof base.call<T>>) {
       const [method, params] = args;
+      if (method === "core.thread.history-page") {
+        const { id } = params as { id: string };
+        const events =
+          findChat(id)?.events ??
+          (await base.call("core.thread.history", { id }, args[2]));
+        return { events: structuredClone(events) } as T;
+      }
       const snapshot = read(method, params);
       if (snapshot) return structuredClone(snapshot) as T;
       if (method === "core.image.list") return [image] as T;
       if (method === "core.image.inspect") return image as T;
+      if (method === "core.agent.create") {
+        const { name } = params as Agent;
+        if (members.some((m) => m.agent.name === name))
+          throw new RpcError(-32602, "Choose a different agent name.");
+        const m = member(name, "first");
+        Object.assign(m.agent, params);
+        Object.assign(m.chats[0].thread, {
+          model: m.agent.model,
+          cwd: m.agent.cwd,
+          harness: m.agent.harness,
+          effort: m.agent.effort,
+        });
+        members.push(m);
+        update();
+        return m.agent as T;
+      }
       if (method === "core.agent.update") {
         const m = members.find((m) => m.agent.name === (params as Agent).name)!;
         Object.assign(m.agent, params);
+        Object.assign(m.chats[0].thread, {
+          model: m.agent.model,
+          effort: m.agent.effort,
+        });
         if (m.agent.session_policy === "fresh")
           m.agent.current_thread_id = undefined;
         update();
@@ -382,6 +477,8 @@ export function preview(state: State) {
         const { name, prompt } = params as { name: string; prompt: string };
         if (m.agent.name === name) {
           if (method === "core.iteration.start") {
+            if ((params as { new_thread?: boolean }).new_thread)
+              m.agent.current_thread_id = undefined;
             send(m, m.chats[0], prompt || m.agent.prompt!);
             return m.runs[0] as T;
           }
@@ -435,6 +532,29 @@ export function preview(state: State) {
   };
   const model = createWorkspaces({
     ...source,
+    apis: (id) => (id === "A" ? { core: "1.17.0" } : source.apis(id)),
+    threadAttachments(serverId) {
+      if (serverId !== "A") return source.threadAttachments(serverId);
+      return {
+        ...uploads,
+        async upload(...args) {
+          if (interruptUpload) {
+            interruptUpload = false;
+            throw new Error("Upload interrupted.");
+          }
+          const batch = await uploads.upload(...args);
+          staged.set(batch.batch_id, args[0]);
+          return batch;
+        },
+        async info(thread, ids) {
+          // A first message can stage files before the demo assigns a thread ID.
+          const batches = await Promise.all(
+            ids.map((id) => uploads.info(staged.get(id) ?? thread, [id])),
+          );
+          return { batches: batches.flatMap((item) => item.batches) };
+        },
+      };
+    },
     client: (id) => (id === "A" ? client : source.client(id)),
   });
   return {

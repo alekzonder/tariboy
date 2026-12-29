@@ -1038,9 +1038,9 @@ test("keeps a 22 MiB upload across socket loss until explicit Send", async ({
     page.getByText(/exceed the server’s upload limit/),
   ).toBeVisible();
   await page.route(url, (route) => route.abort("failed"));
-  await button("Retry upload").click();
+  await button("Retry upload and send").click();
   await expect(page.getByText(/exceed the server’s upload limit/)).toBeHidden();
-  await expect(button("Retry upload")).toBeEnabled();
+  await expect(button("Retry upload and send")).toBeEnabled();
   await expect(input).toHaveValue("Keep me");
   await expect(retry).toHaveCount(0);
   expect(sends).toHaveLength(1);

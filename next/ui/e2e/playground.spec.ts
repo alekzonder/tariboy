@@ -614,7 +614,7 @@ for (const width of [320, 1366])
       await expect(page.getByRole("dialog")).toHaveAccessibleName(shot.name);
       await page.keyboard.press("Escape");
       await expect(preview).toBeFocused();
-      if (width === 320) await button("Show 1 more").press("Enter");
+      if (width === 320) await button("Show all 3 files").press("Enter");
       await button("Remove trace.log").press("Enter");
       await expect(button("Remove fixed.png")).toBeFocused();
       expect(
@@ -624,7 +624,7 @@ for (const width of [320, 1366])
         path: "ui/thread-screenshots/files-" + width + ".png",
       });
       await button("Start thread and send").press("Enter");
-      await button("Retry upload").press("Enter");
+      await button("Retry upload and send").press("Enter");
       const rows = page.locator(".bubble summary");
       await expect(rows).toHaveCount(2);
       await rows.first().press("Enter");

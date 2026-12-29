@@ -254,7 +254,9 @@ export function FilePicker({
           aria-expanded={expanded}
           onClick={() => expand(!expanded)}
         >
-          {expanded ? "Show less" : "Show " + remaining + " more"}
+          {expanded
+            ? files.length + " files · Show less"
+            : "Show all " + files.length + " files"}
         </Button>
       )}
       {error && <ValidationMessage>{error}</ValidationMessage>}
