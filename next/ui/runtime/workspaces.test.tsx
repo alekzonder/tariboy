@@ -229,6 +229,7 @@ test("isolatesProfiles", async () => {
     model.login("A", { user: "alice", password: "secret" }),
   );
   expect(createConnection).toHaveBeenCalledWith({
+    telemetry: expect.any(Function),
     baseUrl: "https://a.example/",
     auth: session(),
   });
@@ -289,6 +290,7 @@ test("discovery changes with modules and interrupted commands are never replayed
   );
   fireEvent.click(await screen.findByText("1/true/"));
   expect(createConnection).toHaveBeenCalledWith({
+    telemetry: expect.any(Function),
     baseUrl: servers[0].url,
     auth: anonymous(),
   });
