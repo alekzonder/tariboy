@@ -77,11 +77,12 @@ func (p *Pipeline) Handler(base slog.Handler) slog.Handler {
 	if len(handlers) == 0 {
 		return slog.DiscardHandler
 	}
-	return safeHandler{Handler: slog.NewMultiHandler(handlers...), meta: logkit.Record{Component: p.opts.Rotation.Component}}
+	return safeHandler{opts: &p.opts, Handler: slog.NewMultiHandler(handlers...), meta: logkit.Record{Component: p.opts.Rotation.Component}}
 }
 
 type safeHandler struct {
 	slog.Handler
+	opts    *Options
 	meta    logkit.Record
 	attrs   []slog.Attr
 	grouped bool
@@ -127,6 +128,15 @@ func (h safeHandler) Handle(ctx context.Context, s slog.Record) error {
 	s.Attrs(h.collect)
 	h.meta.Message = s.Message
 	m := h.meta.Sanitized(ctx)
+	if !h.opts.allowed(m.Message) {
+		m.Message = "[redacted]"
+	}
+	if !h.opts.allowed(m.Code) {
+		m.Code = ""
+	}
+	if !h.opts.allowed(m.Component) {
+		m.Component = "system"
+	}
 	r := slog.NewRecord(s.Time, s.Level, m.Message, 0)
 	r.AddAttrs(slog.String("component", m.Component))
 	if m.Code != "" {

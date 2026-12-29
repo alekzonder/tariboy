@@ -26,6 +26,9 @@ type Options struct {
 	Remote                       Remote
 	// Warn receives a count of lost records. It must not write through this pipeline.
 	Warn func(uint64)
+	// Allow restricts span and event names, scopes, components, codes and messages
+	// to the host catalog. A nil function trusts the host to supply constants.
+	Allow func(string) bool
 }
 
 type Pipeline struct {
@@ -43,6 +46,8 @@ type Pipeline struct {
 	cancel        context.CancelFunc
 	closeFiles    func() error
 }
+
+func (o Options) allowed(s string) bool { return o.Allow == nil || o.Allow(s) }
 
 func Open(dir string, opts Options) (*Pipeline, error) {
 	if opts.Service != "" && !safeName(opts.Service) {

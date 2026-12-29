@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -190,5 +192,59 @@ func TestLogsOnly(t *testing.T) {
 func TestRejectUnsafeService(t *testing.T) {
 	if _, err := Open(t.TempDir(), Options{Service: "https://PRIVATE", Tracing: true}); err == nil {
 		t.Fatal("unsafe service")
+	}
+}
+
+func TestBusyRotation(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "telemetry")
+	p, err := Open(dir, Options{Service: "test", Tracing: true, Rotation: logkit.Options{MaxSize: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH); err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(p.Handler(nil))
+	logger.Info("Started")
+	logger.Info("Started")
+	done := make(chan struct{})
+	go func() { defer close(done); _ = p.Close() }()
+	select {
+	case <-done:
+	case <-time.After(4 * time.Second):
+		t.Fatal("blocked on reader lock")
+	}
+}
+
+func TestRejectFalseIdentifiers(t *testing.T) {
+	if safeAttr("thread_id", "thread_PRIVATE") {
+		t.Fatal("non-ID text accepted")
+	}
+}
+
+func TestHostCatalog(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "telemetry")
+	var out bytes.Buffer
+	p, err := Open(dir, Options{Service: "test", Tracing: true, Console: &out, Allow: func(s string) bool { return s == "core" || s == "core.start" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := p.Provider.Tracer("core")
+	_, span := tr.Start(t.Context(), "core.start")
+	span.AddEvent("PRIVATE")
+	span.End()
+	_, span = tr.Start(t.Context(), "PRIVATE")
+	span.End()
+	slog.New(p.Handler(nil)).Info("untrusted PRIVATE", "code", "PRIVATE", "component", "PRIVATE")
+	if err = p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "PRIVATE") || len(records(t, dir, "spans.jsonl")) != 1 || len(records(t, dir, "logs.jsonl")) != 1 {
+		t.Fatal("unapproved fields")
 	}
 }

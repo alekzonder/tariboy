@@ -50,6 +50,7 @@ type Link struct {
 
 func stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000Z") }
 
+var entityID = regexp.MustCompile(`^[a-z]+_[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
 var identifier = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$`)
 
 func safeName(s string) bool {
@@ -60,7 +61,7 @@ func safeAttr(key string, v any) bool {
 	switch key {
 	case "thread_id", "run_id", "iteration_id", "agent_instance_id":
 		s, ok := v.(string)
-		return ok && safeName(s) && strings.HasPrefix(s, map[string]string{"thread_id": "thread_", "run_id": "run_", "iteration_id": "iter_", "agent_instance_id": "agent_"}[key])
+		return ok && entityID.MatchString(s) && strings.HasPrefix(s, map[string]string{"thread_id": "thread_", "run_id": "run_", "iteration_id": "iter_", "agent_instance_id": "agent_"}[key])
 	case "outcome", "trigger", "mode", "transport":
 		switch v {
 		case "accepted", "busy", "canceled", "error", "success", "failed", "completed", "running", "timeout", "manual", "mail", "interval", "session", "exec", "tmux", "http", "ws", "send", "steer", "recovered", "denied", "stopped", "started", "interrupted":
