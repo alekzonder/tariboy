@@ -179,7 +179,7 @@ test("retries upload, retries rejected send without uploading, then preserves un
     .mockRejectedValueOnce(new RpcError(-32000, "Session busy"))
     .mockRejectedValueOnce(new ConnectionError("lost"));
   fireEvent.click(button("Send"));
-  fireEvent.click(await screen.findByText("Retry upload"));
+  fireEvent.click(await screen.findByText("Retry upload and send"));
   fireEvent.click(await screen.findByText("Retry"));
   await screen.findByText(/Delivery status unknown/);
   expect(upload).toHaveBeenCalledTimes(2);
@@ -250,7 +250,7 @@ test("steers the observed turn and verifies the final block before showing a pat
     request_id: "turn",
   });
   expect(info).toHaveBeenCalledWith("42", [batch_id]);
-  fireEvent.click(screen.getByText("trace.log"));
+  fireEvent.click(await screen.findByText("trace.log"));
   expect(screen.getByText("/data/01.log")).toBeTruthy();
 });
 
@@ -267,7 +267,7 @@ test("upload quota is actionable and an expired batch is uploaded again", async 
   );
   fireEvent.click(button("Send"));
   await screen.findByText(/storage is full/);
-  fireEvent.click(button("Retry upload"));
+  fireEvent.click(button("Retry upload and send"));
   fireEvent.click(await screen.findByText("Retry"));
   await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
   expect(upload).toHaveBeenCalledTimes(3);
@@ -396,4 +396,14 @@ test("initial navigation keeps the conversation loader and a disabled editor", (
   expect(
     screen.getByLabelText("Preparing message").hasAttribute("disabled"),
   ).toBe(true);
+});
+
+test("collapsing attachments preserves the total number of selected files", async () => {
+  const { open } = setup();
+  await open();
+  fireEvent.change(screen.getByLabelText("Choose files"), {
+    target: { files: [file, file, file] },
+  });
+  fireEvent.click(button("Show all 3 files"));
+  expect(button("3 files · Show less")).toBeTruthy();
 });

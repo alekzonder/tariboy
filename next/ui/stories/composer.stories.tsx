@@ -121,7 +121,7 @@ export function Attachments() {
           <div className="attachment-warning">
             <span role="alert">Upload interrupted.</span>
             <Button variant="outlined" onClick={submit}>
-              Retry upload
+              Retry upload and send
             </Button>
           </div>
         )}

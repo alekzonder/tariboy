@@ -1,6 +1,6 @@
 import { Check } from "lucide-react";
-import { threadList } from "../api";
-import { createContext, useState } from "react";
+import { threadGet, threadList } from "../api";
+import { createContext, useLayoutEffect, useRef, useState } from "react";
 import {
   Button,
   Info,
@@ -29,7 +29,7 @@ export const AgentInspector = createContext<
 >(undefined);
 
 type Target = { serverId: string; id: string };
-function Logs({ serverId, id }: Target) {
+function Logs({ serverId, id, retry }: Target & { retry?: () => void }) {
   const { data, error, isLoading } = useQuery(
     iterationLogs,
     { id },
@@ -37,9 +37,16 @@ function Logs({ serverId, id }: Target) {
   );
   if (error)
     return (
-      <ValidationMessage>
-        Could not load journal. {error.message}
-      </ValidationMessage>
+      <>
+        <ValidationMessage>
+          Could not load journal. {error.message}
+        </ValidationMessage>
+        {retry && (
+          <Button variant="outlined" onClick={retry}>
+            Retry
+          </Button>
+        )}
+      </>
     );
   return isLoading ? (
     <Skeleton label="Loading journal…" />
@@ -102,6 +109,7 @@ export function HistoryList({
   move,
   selected,
   select,
+  retry,
   runs = false,
 }: {
   serverId: string;
@@ -109,7 +117,8 @@ export function HistoryList({
   cursor: string[];
   move: (ids: string[]) => void;
   selected?: string;
-  select: (id: string) => void;
+  select: (id: string, button: HTMLButtonElement) => void;
+  retry?: () => void;
   runs?: boolean;
 }) {
   const after = cursor.at(-1);
@@ -132,13 +141,27 @@ export function HistoryList({
   }
   const rows = items.slice(0, size);
   const last = rows.at(-1);
+  const list = useRef<HTMLDivElement>(null);
+  const paging = useRef(false);
+  useLayoutEffect(() => {
+    if (!paging.current || isLoading) return;
+    paging.current = false;
+    list.current?.querySelector("button")?.focus();
+  }, [page, isLoading]);
   return (
     <div className="agent-thread-pages">
-      <div key={page} className="agent-history">
+      <div ref={list} key={page} className="agent-history">
         {error && (
-          <ValidationMessage>
-            Could not load history. {error.message}
-          </ValidationMessage>
+          <div className="inspect-error">
+            <ValidationMessage>
+              Could not load history. {error.message}
+            </ValidationMessage>
+            {retry && (
+              <Button variant="outlined" onClick={retry}>
+                Retry
+              </Button>
+            )}
+          </div>
         )}
         {isLoading && <Skeleton label="Loading history…" />}
         {!error && !isLoading && !items.length && (
@@ -154,14 +177,14 @@ export function HistoryList({
           <ListItem
             key={item.id}
             active={item.id === selected}
-            onClick={() => select(item.id)}
+            onClick={(event) => select(item.id, event.currentTarget)}
           >
             {"trigger" in item ? (
               <>
                 <strong title={item.id}>
                   #{shortId(item.id)} · {item.trigger}
                 </strong>
-                <span>{item.status}</span>
+                <span data-status={item.status}>{item.status}</span>
                 <small>
                   {timestamp(item.started_at)}
                   {item.thread_id && " · " + title(item.thread_id)}
@@ -185,10 +208,31 @@ export function HistoryList({
         count={page + Math.max(1, Math.ceil(items.length / size))}
         more={items.length === 100}
         change={(step) => {
+          paging.current = true;
           if (step < 0) move(cursor.slice(0, -1));
           else if (last) move([...cursor, last.id]);
         }}
       />
+    </div>
+  );
+}
+
+function LinkedThread({
+  serverId,
+  name,
+  id,
+  view,
+}: Target & { name: string; view: (id: string) => void }) {
+  const { data: thread } = useWatch(threadGet, { id }, { serverId });
+  if (thread && (thread.agent !== name || thread.id !== id))
+    return <ValidationMessage>Thread unavailable.</ValidationMessage>;
+  return (
+    <div className="inspect-thread">
+      <small>Thread</small>
+      <strong>{thread ? threadName(thread) : shortId(id)}</strong>
+      <Button variant="outlined" onClick={() => view(id)}>
+        Open thread
+      </Button>
     </div>
   );
 }
@@ -198,33 +242,73 @@ export function RunDetails({
   id,
   name,
   logs,
-  history,
   view,
+  retry,
   toggle,
 }: Target & {
   name: string;
   logs: boolean;
-  history: () => void;
   view: (id: string) => void;
+  retry: () => void;
   toggle: () => void;
 }) {
   const { data: run, error } = useWatch(iterationGet, { id }, { serverId });
-  if (error) return <ValidationMessage>{error.message}</ValidationMessage>;
+  if (error)
+    return (
+      <>
+        <ValidationMessage>{error.message}</ValidationMessage>
+        <Button variant="outlined" onClick={retry}>
+          Retry
+        </Button>
+      </>
+    );
   if (!run) return <Skeleton label="Loading run…" />;
   if (run.agent !== name || run.id !== id)
     return <ValidationMessage>Run unavailable.</ValidationMessage>;
   return (
     <>
-      {logs ? <Logs serverId={serverId} id={id} /> : <Details run={run} />}
-      <div className="run-links">
-        <Button onClick={history}>Run history</Button>
-        <Button onClick={toggle}>{logs ? "Run details" : "View logs"}</Button>
-        {run.thread_id && (
-          <Button variant="outlined" onClick={() => view(run.thread_id!)}>
-            Open thread
-          </Button>
+      <h3>
+        Run #{shortId(id)}
+        {logs && " logs"}
+      </h3>
+      <dl>
+        <dt>Status</dt>
+        <dd>{run.status}</dd>
+        <dt>Trigger</dt>
+        <dd>{run.trigger}</dd>
+        <dt>Started</dt>
+        <dd>{timestamp(run.started_at)}</dd>
+        {run.ended_at && (
+          <>
+            <dt>Ended</dt>
+            <dd>{timestamp(run.ended_at)}</dd>
+          </>
         )}
-      </div>
+      </dl>
+      {run.error_message && (
+        <ValidationMessage>{run.error_message}</ValidationMessage>
+      )}
+      {logs ? (
+        <Logs serverId={serverId} id={id} retry={retry} />
+      ) : (
+        <>
+          <div className="inspect-actions">
+            {run.thread_id && (
+              <LinkedThread
+                serverId={serverId}
+                name={name}
+                id={run.thread_id}
+                view={view}
+              />
+            )}
+            <Button onClick={toggle}>View logs</Button>
+          </div>
+          <details>
+            <summary>More details</summary>
+            <Details run={run} />
+          </details>
+        </>
+      )}
     </>
   );
 }

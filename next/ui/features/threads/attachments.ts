@@ -16,6 +16,7 @@ export function useFiles(
   server: string,
   key: string,
   cwd: string,
+  allowDefaultDirectory = false,
 ) {
   const api = useThreadAttachments(serverId);
   const scope = { scope: "server", serverId } as const;
@@ -24,11 +25,12 @@ export function useFiles(
     ...scope,
     draft: true,
   });
-  const unavailable = !cwd
-    ? "Select a directory before attaching files."
-    : !api
-      ? "Attachments are unavailable on this server."
-      : undefined;
+  const unavailable =
+    !cwd && !allowDefaultDirectory
+      ? "Select a directory before attaching files."
+      : !api
+        ? "Attachments are unavailable on this server."
+        : undefined;
   const missing = files.length ? 0 : Number(count);
   function change(next: File[]) {
     select(next);
@@ -49,7 +51,7 @@ type Model = ReturnType<typeof useConversation>;
 type Delivery = NonNullable<Model["delivery"]>;
 type Files = ReturnType<typeof useFiles>;
 
-function uploadError(error: unknown) {
+export function uploadError(error: unknown) {
   if (error instanceof HttpError) {
     switch (error.status) {
       case 400:

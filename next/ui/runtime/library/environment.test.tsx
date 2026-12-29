@@ -177,11 +177,13 @@ function setup(mode = "editor", sample?: React.ReactNode) {
       ids.map((id) => ({
         data: !id
           ? undefined
-          : method === "core.iteration.get"
-            ? activity.latest
-            : mode === "fresh" || mode === "agent"
-              ? { ...thread, id: params.id, agent: "developer" }
-              : thread,
+          : method === "core.thread.list" || method === "core.iteration.list"
+            ? []
+            : method === "core.iteration.get"
+              ? activity.latest
+              : mode === "fresh" || mode === "agent"
+                ? { ...thread, id: params.id, agent: "developer" }
+                : thread,
       })),
     useMutation: ({ method }: { method: string }) => ({
       mutate: async (p: unknown) => {
@@ -572,7 +574,7 @@ test("Fresh uses only the pinned image and the requested additions for one manua
   expect(button(/included.*Included/).disabled).toBe(true);
   click(/check.*Team.*Add/);
   click("Close");
-  click("Run with saved instructions");
+  click("Run saved instructions");
   await waitFor(() => expect(send).toHaveBeenCalled());
   expect(send).toHaveBeenCalledWith({
     name: "developer",

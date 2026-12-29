@@ -52,6 +52,10 @@ export const FirstTask = () => <Example state="first" />;
 export const WaitingForApproval = () => <Example state="permission" />;
 export const Failed = () => <Example state="failed" />;
 export const ResetRequired = () => <Example state="reset" />;
+export const LongContent = () => <Example state="long" />;
+export const ProcessOutput = () => <Example state="process" />;
+export const UploadInterrupted = () => <Example state="uploadError" />;
+export const Canceled = () => <Example state="canceled" />;
 export const Offline = () => <Example state="offline" />;
 
 function open(state: State, ...steps: (string | RegExp)[]): StoryObj {
@@ -74,19 +78,9 @@ export const AnotherThreadActive = open(
   /^Threads: Preserve/,
   /Check image validation/,
 );
-export const ContinueFromHere: StoryObj = {
-  render: IdleFresh,
-  play: async ({ canvas, userEvent }) => {
-    await userEvent.click(
-      await canvas.findByRole("button", { name: /^Next message/ }),
-    );
-    await userEvent.click(
-      await canvas.findByRole("option", { name: "Continue from here" }),
-    );
-  },
-};
+export const ContinueFromHere = open("fresh", "Branch from here");
 export const AutomaticRuns = open("working", /^Automatic runs:/);
 export const AgentDetails = open("idle", "Actions", "Agent details");
 export const Actions = open("working", "Actions");
-export const RunHistory = open("idle", "Actions", "Run history");
-export const RunDetails = open("idle", "Actions", "Run history", /^#54/);
+export const RunHistory = open("working", "Actions", "Run history");
+export const RunDetails = open("working", "Actions", "Run history", /^#54/);

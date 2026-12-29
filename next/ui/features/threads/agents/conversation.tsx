@@ -1,13 +1,5 @@
-import { useContext, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { ChevronDown, MessagesSquare, Play } from "lucide-react";
-import {
-  Button,
-  Choice,
-  Panel,
-  Skeleton,
-  ValidationMessage,
-} from "@tariboy/design-system";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Button, Skeleton, ValidationMessage } from "@tariboy/design-system";
 import {
   serverName,
   useConnection,
@@ -21,19 +13,15 @@ import type { CoreThreadGetResult } from "@tariboy/core-client";
 import { harnessInspect, threadGet } from "../api";
 import { Thread, ThreadPanel } from "../conversation";
 import { rejected, useDraft } from "../delivery";
+import { useFiles } from "../attachments";
 import { useEnvironment } from "../environment";
 import { ActionError, type DecisionActions } from "../permissions";
 import { useAgentActions, AgentControls, ResetSession } from "./actions";
-import { agentState, type AgentRow } from "./activity";
+import type { AgentRow } from "./activity";
 import { iterationRespond } from "./api";
-import {
-  AgentInspector,
-  HistoryList,
-  IterationView,
-  RunDetails,
-  threadName,
-  shortId,
-} from "./history";
+import { IterationView, threadName } from "./history";
+import { AgentLayout, useAgentHistory } from "./layout";
+import { useAgentUploads, useStartUpload } from "./upload";
 import { AgentSettings } from "./settings";
 import "./thread.css";
 
@@ -56,21 +44,17 @@ function Workspace({ row }: Props) {
   } = row;
   const { name } = agent;
   const server = serverName(useServers(), serverId);
-  const inspector = useContext(AgentInspector);
-  const [panel, show] = useState<
-    "Threads" | "Run history" | "Details" | "View logs" | "Settings"
-  >();
-  const [threads, pageThreads] = useState<string[]>([]);
-  const [runs, pageRuns] = useState<string[]>([]);
-  const [runId, inspect] = useState<string>();
+  const history = useAgentHistory();
+  const body = useRef<HTMLDivElement>(null);
+  const [settings, configure] = useState(false);
   const [selected, select] = useState<string>();
-  const [source, choose] = useState<string>();
+  const navigation = useRef(0);
+  const [choice, choose] = useState<{ key: string; mode: "new" | "branch" }>();
   const [reset, confirmReset] = useState<string>();
   const [uncertain, warn] = useState(false);
   function unknown() {
     warn(true);
-    pageRuns([]);
-    show("Run history");
+    history.open("Runs");
   }
   const actions = useAgentActions(row, unknown);
   const { running, conflict } = actions;
@@ -113,24 +97,100 @@ function Workspace({ row }: Props) {
     thread.status !== "lost" &&
     agent.harness === thread.harness &&
     (!thread.digest || thread.digest === agent.digest);
-  const fork = !!source && source === id && canFork && !running && !conflict;
-  const fresh = !first && !running && !conflict && (!bound || bound !== id);
-  const destination = bound ? "Saved thread" : "New thread";
-  const draftKey = fork ? "fork/" + id : (live ? id : bound) || "agent/" + name;
+  const target = JSON.stringify([
+    latest?.id,
+    latest?.status,
+    agent.current_thread_id,
+    agent.session_id,
+    agent.saved_session?.id,
+    agent.running,
+    agent.digest,
+    agent.session_policy,
+  ]);
+  const key = JSON.stringify([target, id]);
+  const destination =
+    !running && !conflict && choice?.key === key ? choice.mode : undefined;
+  const fork = destination === "branch" && canFork;
+  const fresh = !first && !running && !conflict && !bound;
+  // Preserve the live draft under its original thread. A queued manual task
+  // has its own key and must survive an automatic Fresh run.
+  const [pending, hold, checking] = useDraft(serverId, "pending/" + id);
+  const retained = !!id && agent.session_policy === "fresh" && !!pending;
+  const draftKey =
+    ((live || retained) && id) ||
+    (past && destination ? "from/" + id : bound) ||
+    "agent/" + name;
   const [draft, setDraft, restoring] = useDraft(serverId, draftKey);
+  const cwd = (live ? thread?.cwd : agent.cwd) ?? "";
+  const files = useFiles(
+    serverId,
+    server,
+    JSON.stringify([draftKey, agent.cwd ? cwd : ""]),
+    cwd,
+    !live,
+  );
+  const content = !!(draft || files.files.length || files.missing);
+  useLayoutEffect(() => {
+    if (
+      !live ||
+      !id ||
+      restoring ||
+      checking ||
+      agent.session_policy !== "fresh"
+    )
+      return;
+    if (content !== !!pending) hold(content ? "yes" : "");
+  }, [
+    live,
+    id,
+    restoring,
+    checking,
+    agent.session_policy,
+    content,
+    pending,
+    hold,
+  ]);
+  useLayoutEffect(() => {
+    if (destination) body.current?.querySelector("textarea")?.focus();
+  }, [destination]);
+  const needsChoice = fresh && !destination && retained && content;
+  const supportsAgentThreads = useAgentUploads(serverId);
+  const startsProcess = !["", "session"].includes(agent.execution_mode ?? "");
+  const unavailable = (live ? process : startsProcess)
+    ? "This process does not accept files."
+    : !supportsAgentThreads
+      ? "Update the server to attach files to an agent conversation."
+      : files.unavailable;
+  const selection = {
+    ...files,
+    unavailable,
+    blocked: files.blocked || !!(files.files.length && unavailable),
+  };
   const waiting =
     !!id &&
     (!thread ||
       (live &&
         (thread.run_id !== latest?.id || thread.reason === "canceled")) ||
       (!live && !!thread.run_id));
-  const disabled =
+  const blocked =
     actions.blocked ||
+    !!checking ||
+    needsChoice ||
+    (destination === "branch" && !canFork) ||
+    (destination === "new" && !!bound && !supportsAgentThreads) ||
     !!restoring ||
     uncertain ||
     !!error ||
     !!stale ||
     waiting;
+  const upload = useStartUpload({
+    files: selection,
+    name,
+    cwd,
+    target: JSON.stringify([key, destination, draft]),
+    blocked,
+  });
+  const disabled = blocked || upload.busy;
   const env = useEnvironment({
     serverId,
     agent,
@@ -139,7 +199,7 @@ function Workspace({ row }: Props) {
     draft,
     setDraft,
     draftKey,
-    threadId: fork ? undefined : live ? id : bound,
+    threadId: destination ? undefined : live ? id : bound,
     exportId: id,
     exportDigest: thread?.digest ?? latest?.digest,
     activity: latest?.id + ":" + latest?.status,
@@ -151,94 +211,135 @@ function Workspace({ row }: Props) {
     live && !disabled ? thread : undefined,
     unknown,
   );
-  const close = () => show(undefined);
-  const settings = () => show("Settings");
   function view(target?: string) {
+    navigation.current++;
+    history.close();
     select(target === latestId ? undefined : target);
-    if (!target || target === latestId) pageThreads([]);
     choose(undefined);
-    close();
   }
   function start(saved = false) {
-    if (disabled || running || conflict || (past && !fork)) return;
+    if (
+      disabled ||
+      running ||
+      conflict ||
+      (past && !destination) ||
+      selection.blocked ||
+      env.blocked
+    )
+      return;
+    if (saved && (files.files.length || needsChoice)) return;
+    const origin = navigation.current;
+    function done() {
+      if (!saved) setDraft((text) => (text === draft ? "" : text));
+      if (retained) hold("");
+      if (navigation.current !== origin) return;
+      view();
+    }
     if (fork) {
-      void actions.fork(id!, draft.trim())?.then((ok) => {
-        if (ok) {
-          setDraft((text) => (text === draft ? "" : text));
-          view();
-        }
-      });
+      void upload
+        .send(draft.trim(), (prompt, batch) => actions.fork(id!, prompt, batch))
+        .then((ok) => {
+          if (ok) done();
+        });
       return;
     }
     env.prepare(async (environment) => {
-      const sent = await actions.run(saved ? "" : draft.trim(), environment);
+      const sent = await upload.send(
+        saved ? "" : draft.trim(),
+        (prompt, batch) =>
+          actions.run(
+            prompt,
+            environment,
+            batch,
+            supportsAgentThreads &&
+              !startsProcess &&
+              (!bound || destination === "new"),
+          ),
+      );
       if (!sent) return;
       env.clear();
-      if (!saved) setDraft((text) => (text === draft ? "" : text));
-      view();
+      done();
     });
   }
-  const list = (
-    <HistoryList
-      serverId={serverId}
-      name={name}
-      cursor={threads}
-      move={pageThreads}
-      selected={id}
-      select={view}
-    />
+  const logs = () => history.open("Logs", run);
+  const branch = canFork && (
+    <Button
+      variant="outlined"
+      disabled={
+        actions.blocked ||
+        uncertain ||
+        upload.busy ||
+        (!past && env.hasSelection)
+      }
+      onClick={() => choose({ key, mode: "branch" })}
+    >
+      Branch from here
+    </Button>
   );
-  const logs = () => {
-    inspect(run);
-    show("View logs");
-  };
-  const state = row.stale ? "Stale" : agentState(row);
-  const target = JSON.stringify([
-    latest?.id,
-    latest?.status,
-    agent.current_thread_id,
-    agent.session_id,
-    agent.saved_session?.id,
-    agent.running,
-    agent.digest,
-  ]);
-  const readOnly = row.stale ? (
-    "Agent status unavailable. Waiting for fresh data."
-  ) : past && !fork ? (
-    <>
-      {running ? "The agent is working in another thread." : "Previous thread"}
-      {!running && !conflict && canFork && (
-        <Button variant="outlined" onClick={() => choose(id)}>
-          Continue from here
-        </Button>
-      )}
-      <Button onClick={() => view()}>
-        {running ? "View active thread" : "View latest thread"}
-      </Button>
-    </>
-  ) : live ? (
-    process ? (
-      "This process does not accept follow-ups."
-    ) : steer && thread?.request_id ? undefined : thread?.harness ===
-      "claude" ? (
-      "Claude Code can accept instructions after this iteration."
-    ) : (
-      "Waiting for an iteration that accepts follow-ups."
-    )
-  ) : (
-    conflict && (
+  const newThread = (!bound || supportsAgentThreads) && (
+    <Button
+      variant="outlined"
+      disabled={actions.blocked || uncertain || upload.busy}
+      onClick={() => choose({ key, mode: "new" })}
+    >
+      Start new thread
+    </Button>
+  );
+  const readOnly =
+    past && !destination ? (
       <>
-        {conflict}
-        <Button
-          variant="outlined"
-          disabled={actions.blocked}
-          onClick={() => confirmReset(target)}
-        >
-          Reset session
+        {running
+          ? "The agent is working in another thread."
+          : "Previous thread"}
+        {!running && !conflict && !process && (
+          <>
+            {branch}
+            {newThread}
+          </>
+        )}
+        <Button variant="outlined" onClick={() => view()}>
+          {running ? "View active thread" : "View latest thread"}
         </Button>
       </>
-    )
-  );
+    ) : live && process ? (
+      <>
+        <span>This process does not accept follow-ups.</span>
+        {run && (
+          <Button variant="outlined" onClick={logs}>
+            View logs
+          </Button>
+        )}
+        <Button disabled={actions.blocked} onClick={actions.cancel}>
+          Cancel run
+        </Button>
+      </>
+    ) : live && !row.stale && (!steer || !thread?.request_id) ? (
+      thread?.harness === "claude" ? (
+        "Claude Code can accept instructions after this iteration."
+      ) : (
+        "Waiting for an iteration that accepts follow-ups."
+      )
+    ) : (
+      conflict && (
+        <>
+          {conflict}
+          <Button
+            variant="outlined"
+            disabled={actions.blocked}
+            onClick={() => confirmReset(target)}
+          >
+            Reset session
+          </Button>
+        </>
+      )
+    );
+  const placeholder = needsChoice
+    ? "Choose where to send your draft"
+    : fork
+      ? "Continue in a new branch"
+      : fresh || destination
+        ? "Describe a new task"
+        : undefined;
   const output = first ? null : (!id || process) && run ? (
     <div className="messages" role="region" aria-label="Conversation">
       <div className="column">
@@ -260,7 +361,9 @@ function Workspace({ row }: Props) {
     ) : id && !thread ? (
       <Skeleton label="Loading conversation…" />
     ) : (
-      <ThreadPanel.Provider value={row.stale ? undefined : { open: settings }}>
+      <ThreadPanel.Provider
+        value={row.stale ? undefined : { open: () => configure(true) }}
+      >
         <Thread
           key={id ?? name}
           agent={{
@@ -280,6 +383,9 @@ function Workspace({ row }: Props) {
               history: "unsupported",
             },
             env: fork ? undefined : env,
+            placeholder,
+            selection,
+            uploading: upload.busy,
             output,
             unknown,
             draft,
@@ -300,157 +406,143 @@ function Workspace({ row }: Props) {
       : id
         ? "Loading thread…"
         : "Run output";
+  const controls = (
+    <AgentControls
+      key={target}
+      row={row}
+      actions={actions}
+      settings={() => configure(true)}
+      reset={() => confirmReset(target)}
+      history={() => history.open("Runs")}
+      logs={run ? logs : undefined}
+      saved={
+        !past && !first && !running && !conflict && !fork
+          ? () => start(true)
+          : undefined
+      }
+      disabled={
+        disabled || env.blocked || !!files.files.length || selection.blocked
+      }
+    />
+  );
+  function editDraft() {
+    actions.clearError();
+    warn(false);
+    body.current?.querySelector("textarea")?.focus();
+  }
   return (
-    <div className="agent-work agent-thread">
-      <div className="agent-bar">
-        <Button
-          className="thread-switch"
-          disabled={first}
-          title={title}
-          aria-label={"Threads: " + title}
-          onClick={() => show("Threads")}
-        >
-          <MessagesSquare aria-hidden />
-          <strong>{title}</strong>
-          {!first && <ChevronDown aria-hidden />}
-        </Button>
-        <small className="agent-state" data-value={state}>
-          {state}
-        </small>
-        <AgentControls
-          key={target}
-          row={row}
-          actions={actions}
-          settings={settings}
-          reset={() => confirmReset(target)}
-          history={() => {
-            pageRuns([]);
-            show("Run history");
-          }}
-          logs={run ? logs : undefined}
-          saved={
-            !past && !first && !running && !conflict && !fork
-              ? () => start(true)
-              : undefined
-          }
-          disabled={disabled || env.blocked}
-        />
+    <AgentLayout
+      row={row}
+      title={title}
+      selected={id}
+      past={past}
+      live={live}
+      controls={controls}
+      history={history}
+      view={view}
+    >
+      <div
+        ref={body}
+        className="agent-body"
+        data-first={first}
+        data-held={row.stale || uncertain || needsChoice || !!actions.error}
+      >
+        {first && <h1>What should {name} work on?</h1>}
+        {conversation}
+        {first && !conflict && (
+          <Button
+            className="agent-saved"
+            disabled={disabled || env.blocked || selection.blocked || content}
+            onClick={() => start(true)}
+          >
+            Run saved instructions
+          </Button>
+        )}
+        {row.stale && (
+          <div className="agent-hint" role="status">
+            Offline. You can keep writing.
+          </div>
+        )}
+        {uncertain && (
+          <div className="agent-hint" role="alert">
+            Delivery unconfirmed. Check the history before sending again.
+            <Button variant="outlined" onClick={() => history.open("Runs")}>
+              Check history
+            </Button>
+            <Button onClick={editDraft}>I checked the history</Button>
+          </div>
+        )}
+        {actions.error && (
+          <div className="agent-hint">
+            <ActionError server={server} error={actions.error} />
+            {content && (
+              <Button variant="outlined" onClick={editDraft}>
+                Edit draft
+              </Button>
+            )}
+          </div>
+        )}
+        {upload.busy && (
+          <div className="agent-hint" role="status">
+            Uploading files…
+          </div>
+        )}
+        {upload.error && (
+          <div className="agent-hint" role="alert">
+            {upload.error}
+            <Button
+              variant="outlined"
+              disabled={disabled || selection.blocked || env.blocked}
+              onClick={() => start()}
+            >
+              Retry upload and send
+            </Button>
+          </div>
+        )}
+        {!readOnly &&
+          thread &&
+          !live &&
+          (fresh || destination || (bound && bound !== id)) && (
+            <div className="agent-hint" role="status">
+              {needsChoice
+                ? "This run ended. Choose where to send your draft."
+                : fork
+                  ? "New thread with this conversation’s context"
+                  : destination || !bound
+                    ? "New thread · Starts without previous messages"
+                    : "Continues the saved thread"}
+              {needsChoice && newThread}
+              {destination ? (
+                <Button
+                  disabled={upload.busy}
+                  onClick={() => choose(undefined)}
+                >
+                  Cancel
+                </Button>
+              ) : (
+                branch
+              )}
+            </div>
+          )}
+        {run && thread?.status === "failed" && (
+          <div className="agent-hint">
+            <Button variant="outlined" onClick={logs}>
+              View logs
+            </Button>
+          </div>
+        )}
       </div>
       {reset === target && (
         <ResetSession actions={actions} close={() => confirmReset(undefined)} />
       )}
-      {inspector?.target &&
-        createPortal(
-          <>
-            <strong>Threads</strong>
-            {list}
-          </>,
-          inspector.target,
-        )}
-      {panel === "Settings" && !row.stale ? (
-        <AgentSettings initial={agent} serverId={serverId} close={close} />
-      ) : (
-        panel &&
-        panel !== "Settings" && (
-          <Panel
-            title={panel === "Details" ? "Run #" + shortId(runId!) : panel}
-            close={close}
-          >
-            {panel === "Threads" ? (
-              list
-            ) : panel === "Run history" ? (
-              <HistoryList
-                runs
-                serverId={serverId}
-                name={name}
-                cursor={runs}
-                move={pageRuns}
-                select={(id) => {
-                  inspect(id);
-                  show("Details");
-                }}
-              />
-            ) : (
-              runId && (
-                <RunDetails
-                  serverId={serverId}
-                  name={name}
-                  id={runId}
-                  logs={panel === "View logs"}
-                  history={() => show("Run history")}
-                  view={view}
-                  toggle={() =>
-                    show(panel === "Details" ? "View logs" : "Details")
-                  }
-                />
-              )
-            )}
-          </Panel>
-        )
+      {settings && !row.stale && (
+        <AgentSettings
+          initial={agent}
+          serverId={serverId}
+          close={() => configure(false)}
+        />
       )}
-      {uncertain && (
-        <div className="agent-return">
-          <ValidationMessage>
-            Delivery status unknown. Check history before trying again.
-          </ValidationMessage>
-          <Button onClick={() => warn(false)}>Dismiss</Button>
-        </div>
-      )}
-      {actions.error && <ActionError server={server} error={actions.error} />}
-      {first ? (
-        <div className="studio-start">
-          <div className="studio-center">
-            <h1>What should {name} work on?</h1>
-            {conversation}
-            {!conflict && (
-              <Button
-                className="saved-task"
-                disabled={disabled || env.blocked}
-                onClick={() => start(true)}
-              >
-                <Play aria-hidden />
-                Run with saved instructions
-              </Button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="agent-chat">
-          {conversation}
-          {!readOnly && thread && fresh && (
-            <div className="destination">
-              {past ? (
-                <Button onClick={() => choose(undefined)}>Cancel</Button>
-              ) : (
-                canFork && (
-                  <Choice
-                    className="picker"
-                    label="Next message"
-                    value={fork ? "Continue from here" : destination}
-                    options={[destination, "Continue from here"]}
-                    change={(value) =>
-                      choose(value === "Continue from here" ? id : undefined)
-                    }
-                  />
-                )
-              )}
-              <span>
-                {fork
-                  ? "New thread with this conversation’s context"
-                  : bound
-                    ? "Continues the saved thread"
-                    : "Starts without previous messages"}
-              </span>
-            </div>
-          )}
-          {run && thread?.status === "failed" && (
-            <Button className="failure-log" onClick={logs}>
-              View logs
-            </Button>
-          )}
-        </div>
-      )}
-    </div>
+    </AgentLayout>
   );
 }
 

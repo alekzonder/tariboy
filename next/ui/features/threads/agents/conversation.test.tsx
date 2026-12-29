@@ -144,6 +144,7 @@ function setup(value: AgentRow["value"] = { agent }) {
   };
   const state = {
     profileId: "p1",
+    apiVersion: "1.16.0",
     thread: (value.latest?.status === "running"
       ? thread
       : idle) as CoreThreadGetResult,
@@ -155,17 +156,23 @@ function setup(value: AgentRow["value"] = { agent }) {
     call: vi.fn(
       async (method: string, params: { client_request_id?: string }) => {
         if (method === "core.thread.get") return state.fresh;
-        if (method === "core.thread.history")
-          return [{ ...event, Text: "live conversation" }];
+        if (method === "core.thread.history-page")
+          return { events: [{ ...event, Text: "live conversation" }] };
         if (method === "core.thread.send")
           return { client_request_id: params.client_request_id };
         throw Error(method);
       },
     ),
   };
+  const upload = vi.fn(async () => ({ batch_id: "batch", suffix: "attached" }));
   const host = {
+    threadAttachments: () => ({ upload }),
     servers: () => [{ id: "A", name: "Studio A" }],
-    connection: () => ({ status: "connected", profileId: state.profileId }),
+    connection: () => ({
+      status: "connected",
+      profileId: state.profileId,
+      apis: { core: state.apiVersion },
+    }),
     rpc: () => rpc,
     useRead: (
       { method }: { method: string },
@@ -212,6 +219,7 @@ function setup(value: AgentRow["value"] = { agent }) {
   const app = render(view());
   return {
     row,
+    upload,
     start,
     writes,
     reads,
@@ -252,7 +260,7 @@ test("first task has the shared composer without loading a nonexistent thread", 
   const app = setup();
   expect(screen.getByPlaceholderText("Send your first message")).toBeTruthy();
   expect(app.rpc.watchThread).not.toHaveBeenCalled();
-  click("Run with saved instructions");
+  click("Run saved instructions");
   expect(app.writes).toHaveBeenCalledWith("core.iteration.start", {
     name: agent.name,
     prompt: "",
@@ -262,7 +270,7 @@ test("continue from here forks the selected thread without starting a second run
   const app = setup({ agent, latest: iteration("42") });
   click(/Threads: Latest/);
   click(/Earlier work/);
-  click("Continue from here");
+  click("Branch from here");
   draft("fix this");
   click("Send");
   await waitFor(() =>
@@ -278,14 +286,14 @@ test("lost start is never replayed", async () => {
   start.mockRejectedValueOnce(Error("Connection closed"));
   draft("check release");
   click("Send");
-  await screen.findByRole("dialog", { name: "Run history" });
+  await screen.findByRole("button", { name: "Runs", pressed: true });
   update();
   expect(start).toHaveBeenCalledTimes(1);
   expect(start).toHaveBeenCalledWith({
     name: "developer",
     prompt: "check release",
   });
-  expect(screen.getByText(/Delivery status unknown/)).toBeTruthy();
+  expect(screen.getByText(/Delivery unconfirmed/)).toBeTruthy();
 });
 test("isolates drafts and targets the saved persistent thread", async () => {
   const app = setup({ agent: { ...agent, current_thread_id: "bound" } });
@@ -464,7 +472,7 @@ test("an unconfirmed permission is never replayed", async () => {
   await screen.findByText("live conversation");
   app.writes.mockRejectedValueOnce(Error("Connection closed"));
   click(/Allow once/);
-  await screen.findByRole("dialog", { name: "Run history" });
+  await screen.findByRole("button", { name: "Runs", pressed: true });
   app.update();
   expect(app.writes).toHaveBeenCalledTimes(1);
   expect(app.writes).toHaveBeenCalledWith("core.iteration.respond", {
@@ -478,7 +486,11 @@ test("viewing run logs leaves the full thread in place", async () => {
   await screen.findByText("live conversation");
   fireEvent.click(screen.getByText("Run history"));
   click(/#42/);
-  fireEvent.click(within(screen.getByRole("dialog")).getByText("View logs"));
+  fireEvent.click(
+    within(screen.getByRole("complementary", { name: "History" })).getByText(
+      "View logs",
+    ),
+  );
   expect(screen.getByText("log 42")).toBeTruthy();
   expect(screen.getByText("live conversation")).toBeTruthy();
   expect(
@@ -507,7 +519,7 @@ test("live OpenCode output never waits for exclusive history while the turn open
   await screen.findByText(/Waiting for an iteration/);
   await waitFor(() => expect(app.rpc.watchThread).toHaveBeenCalled());
   expect(
-    app.rpc.call.mock.calls.some(([m]) => m === "core.thread.history"),
+    app.rpc.call.mock.calls.some(([m]) => m.startsWith("core.thread.history")),
   ).toBe(false);
 });
 test("automatic runs use agent operations and stop warns about the active iteration", async () => {
@@ -555,7 +567,7 @@ test("an incompatible saved session blocks persistent runs only", () => {
   expect(screen.getByText("Reset")).toBeTruthy();
   expect(screen.getByText(/Restore the saved settings/)).toBeTruthy();
   expect(
-    screen.queryByRole("button", { name: "Run with saved instructions" }),
+    screen.queryByRole("button", { name: "Run saved instructions" }),
   ).toBeNull();
   app.row.value = {
     agent: { ...agent, saved_session, session_policy: "fresh" },
@@ -563,7 +575,172 @@ test("an incompatible saved session blocks persistent runs only", () => {
   app.update();
   expect(
     screen.getByRole<HTMLButtonElement>("button", {
-      name: "Run with saved instructions",
+      name: "Run saved instructions",
     }).disabled,
   ).toBe(false);
+});
+
+test.each(["Start new thread", "Branch from here"])(
+  "Fresh protects the live draft until %s is chosen",
+  async (destination) => {
+    const fresh = { ...agent, session_policy: "fresh" };
+    const app = setup({ ...running, agent: fresh });
+    await screen.findByText("live conversation");
+    draft("carry this draft");
+    app.state.thread = {
+      ...thread,
+      status: "ready",
+      request_id: undefined,
+      run_id: undefined,
+    };
+    app.row.value = { agent: fresh, latest: iteration("42") };
+    app.update();
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled,
+    ).toBe(true);
+    fireEvent.keyDown(screen.getByLabelText("Message"), { key: "Enter" });
+    click(destination);
+    expect(app.writes).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(
+      screen.getByDisplayValue("carry this draft"),
+    );
+    click("Send");
+    await waitFor(() => expect(app.writes).toHaveBeenCalledTimes(1));
+    if (destination === "Branch from here")
+      expect(app.writes).toHaveBeenCalledWith("core.thread.fork", {
+        id: "same",
+        prompt: "carry this draft",
+      });
+    else
+      expect(app.start).toHaveBeenCalledWith({
+        name: agent.name,
+        prompt: "carry this draft",
+      });
+  },
+);
+
+test("starting without context from history does not continue a bound conversation", async () => {
+  const app = setup({
+    agent: { ...agent, current_thread_id: "same" },
+    latest: iteration("42"),
+  });
+  click(/Threads: Latest/);
+  click(/Earlier work/);
+  expect(screen.queryByRole("button", { name: "Start new thread" })).toBeNull();
+  app.state.apiVersion = "1.17.0";
+  app.update();
+  click("Start new thread");
+  draft("start separately");
+  click("Send");
+  await waitFor(() =>
+    expect(app.start).toHaveBeenCalledWith({
+      name: "developer",
+      prompt: "start separately",
+      expected_thread_id: "same",
+      new_thread: true,
+    }),
+  );
+});
+
+test("a stale connection allows editing without sending", async () => {
+  const app = setup(running);
+  await screen.findByText("live conversation");
+  app.row.stale = true;
+  app.update();
+  draft("hold for later");
+  click("Send");
+  expect(app.writes).not.toHaveBeenCalled();
+  expect(app.rpc.call.mock.calls.some(([m]) => m === "core.thread.send")).toBe(
+    false,
+  );
+  app.row.stale = false;
+  app.update();
+  expect(screen.getByDisplayValue("hold for later")).toBeTruthy();
+});
+test("closing automatic runs returns focus to the trigger", () => {
+  setup();
+  const trigger = screen.getByRole("button", { name: /^Automatic runs:/ });
+  fireEvent.click(trigger);
+  const close = screen.getByText("Close");
+  close.focus();
+  fireEvent.click(close);
+  expect(document.activeElement).toBe(trigger);
+});
+
+test("a modern server starts the first task without implicitly resuming a concurrent session", async () => {
+  const app = setup();
+  app.state.apiVersion = "1.17.0";
+  app.update();
+  draft("start this");
+  click("Send");
+  await waitFor(() =>
+    expect(app.start).toHaveBeenCalledWith({
+      name: agent.name,
+      prompt: "start this",
+      new_thread: true,
+    }),
+  );
+});
+
+test.each(["exec", "tmux"])(
+  "%s launches without session options on a modern server",
+  async (execution_mode) => {
+    const app = setup({
+      agent: { ...agent, execution_mode, session_policy: "fresh" },
+    });
+    app.state.apiVersion = "1.17.0";
+    app.update();
+    draft("run task");
+    click("Send");
+    await waitFor(() =>
+      expect(app.start).toHaveBeenCalledWith({
+        name: agent.name,
+        prompt: "run task",
+      }),
+    );
+  },
+);
+
+test("a delayed start does not dismiss a newly selected conversation", async () => {
+  const app = setup({ agent, latest: iteration("42") });
+  const late = Promise.withResolvers<ReturnType<typeof iteration>>();
+  app.start.mockReturnValueOnce(late.promise);
+  draft("launch");
+  click("Send");
+  await waitFor(() => expect(app.start).toHaveBeenCalledTimes(1));
+  click(/Threads: Latest/);
+  click(/Earlier work/);
+  await act(async () => late.resolve(iteration("43")));
+  expect(screen.getByText("Previous thread")).toBeTruthy();
+});
+
+test("an upload failure preserves the draft and files for an explicit retry", async () => {
+  const app = setup();
+  app.state.apiVersion = "1.17.0";
+  app.upload.mockRejectedValueOnce(Error("Upload interrupted."));
+  app.update();
+  draft("review this");
+  const file = new File(["text"], "notes.txt", { type: "text/plain" });
+  fireEvent.change(document.querySelector('input[type="file"]')!, {
+    target: { files: [file] },
+  });
+  click("Send");
+  await screen.findByText("Upload interrupted.");
+  expect(screen.getByDisplayValue("review this")).toBeTruthy();
+  expect(app.start).not.toHaveBeenCalled();
+  click("Retry upload and send");
+  await waitFor(() => expect(app.start).toHaveBeenCalledTimes(1));
+  expect(app.upload).toHaveBeenCalledTimes(2);
+  expect(app.upload).toHaveBeenLastCalledWith(
+    "agent/developer",
+    "",
+    [file],
+    expect.any(AbortSignal),
+  );
+  expect(app.start).toHaveBeenCalledWith({
+    name: agent.name,
+    new_thread: true,
+    prompt: "review this\n\nattached",
+    attachment_batch_id: "batch",
+  });
 });

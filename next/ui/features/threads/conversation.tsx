@@ -65,6 +65,7 @@ import {
 } from "./attachments";
 import { busy, useChatStatus } from "./chat-status";
 import { rejected, useDraft, useEnvironmentDraft } from "./delivery";
+import "./conversation.css";
 import { ArchiveBack, ArchivedComposer } from "./archive";
 import { useThreadConversation } from "./source";
 
@@ -83,7 +84,7 @@ export const InitialPrompt = createContext<
 
 type AgentThread = Omit<
   React.ComponentProps<typeof ConversationView>,
-  "model" | "selection"
+  "model"
 > & {
   serverId: string;
   unknown: () => void;
@@ -680,6 +681,8 @@ const harnessNames: Record<string, string> = {
 };
 
 export function ConversationView({
+  placeholder,
+  uploading,
   env,
   paused = false,
   opening = false,
@@ -699,6 +702,8 @@ export function ConversationView({
 }: {
   env?: EnvironmentControls;
   readOnly?: React.ReactNode;
+  placeholder?: string;
+  uploading?: boolean;
   start?: () => void;
   output?: React.ReactNode;
   thread: CoreThreadGetResult;
@@ -1049,7 +1054,7 @@ export function ConversationView({
               disabled={blocked || !selection?.api}
               onClick={delivery ? retry : submit}
             >
-              Retry upload
+              Retry upload and send
             </Button>
           </div>
         )}
@@ -1063,7 +1068,7 @@ export function ConversationView({
           attachments={
             selection && {
               ...selection,
-              locked: upload.uploading,
+              locked: upload.uploading || uploading,
               change: upload.change,
             }
           }
@@ -1074,13 +1079,14 @@ export function ConversationView({
           submit={submit}
           inputRef={input}
           placeholder={
-            thread.status !== "new" ||
+            placeholder ??
+            (thread.status !== "new" ||
             model.ids.length ||
             delivery ||
             initial ||
             loadingHistory
               ? "Ask a follow-up"
-              : "Send your first message"
+              : "Send your first message")
           }
         >
           <div className="thread-choice">
