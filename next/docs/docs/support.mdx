@@ -126,7 +126,9 @@ a standalone session or by `iteration_id` for an agent. The proxy uses its
 verified lease, so a call from an external harness starts its own trace.
 Each HTTP request or accepted WebSocket turn gets one span. Compare
 `attrs.first_byte_ms` and `duration_ms`. The `proxy.first_byte` event marks
-the first response payload, which can include metadata before model text.
+the first nonempty HTTP body read or complete WebSocket message,
+which can include metadata before model text. The proxy uses only
+queued diagnostic sinks so console output cannot stall a model stream.
 The field is absent if no payload arrived. Check `attrs.bytes`,
 `attrs.proxy_status` and the upstream `attrs.http_status` when available.
 The proxy's transcript and accounting settings remain independent.

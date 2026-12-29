@@ -107,11 +107,19 @@ func (s *responsesSocket) relay(ctx context.Context, downstream, upstream *webso
 	for {
 		select {
 		case data, open := <-requests:
-			if !open || !s.request(ctx, data) || writeSocket(ctx, upstream, data) != nil {
+			if !open {
+				s.clientClosed(ctx)
+				return
+			}
+			if !s.request(ctx, data) || writeSocket(ctx, upstream, data) != nil {
 				return
 			}
 		case data, open := <-responses:
-			if !open || !s.response(ctx, data) || writeSocket(ctx, downstream, data) != nil {
+			if !open || !s.response(ctx, data) {
+				return
+			}
+			if writeSocket(ctx, downstream, data) != nil {
+				s.clientClosed(ctx)
 				return
 			}
 		case <-s.deadline:
@@ -195,10 +203,21 @@ func (s *responsesSocket) response(ctx context.Context, data []byte) bool {
 	}
 	var event struct{ Type string }
 	_ = json.Unmarshal(data, &event)
-	if event.Type == "response.incomplete" || event.Type == "response.cancelled" {
+	if event.Type == "response.cancelled" {
+		return s.clientClosed(ctx)
+	}
+	if event.Type == "response.incomplete" {
 		return s.finish(ctx, "incomplete")
 	}
 	return true
+}
+
+// Keep incomplete in the audit even when the client canceled the turn.
+func (s *responsesSocket) clientClosed(ctx context.Context) bool {
+	if s.obs != nil {
+		s.obs.canceled = true
+	}
+	return s.finish(ctx, "incomplete")
 }
 
 func (s *responsesSocket) finish(ctx context.Context, status string) bool {

@@ -199,3 +199,70 @@ func TestOpenCodeUpgradeBoundaries(t *testing.T) {
 		t.Error("accepted ChatGPT routing")
 	}
 }
+
+func TestObserveSocketCancellation(t *testing.T) {
+	for _, event := range []string{"response.cancelled", "response.output_text.delta", "response.incomplete"} {
+		t.Run(event, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				c, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer c.CloseNow()
+				if _, _, err = c.Read(r.Context()); err != nil {
+					t.Error(err)
+					return
+				}
+				if err = writeSocket(r.Context(), c, []byte(fmt.Sprintf(`{"type":%q}`, event))); err != nil {
+					t.Error(err)
+					return
+				}
+				_, _, _ = c.Read(r.Context())
+			}))
+			defer upstream.Close()
+			done := make(chan string, 1)
+			cfg := Config{Observe: func(string, string, bool) func(Progress) {
+				return func(progress Progress) {
+					if !progress.First {
+						done <- progress.Status
+					}
+				}
+			}}
+			p := start(t, filepath.Join(t.TempDir(), "state"), cfg)
+			owner := Owner{Thread: "thread_11111111-2222-3333-4444-555555555555"}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			c, _, err := websocket.Dial(ctx, responsesEndpoint(t, p, owner, "codex", upstream.URL), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.CloseNow()
+			if err = writeSocket(ctx, c, []byte(`{"type":"response.create"}`)); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err = c.Read(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if event == "response.output_text.delta" {
+				c.CloseNow()
+			}
+			want := "client_closed"
+			if event == "response.incomplete" {
+				want = "incomplete"
+			}
+			select {
+			case status := <-done:
+				if status != want {
+					t.Errorf("status=%s want=%s", status, want)
+				}
+			case <-ctx.Done():
+				t.Fatal("missing completion")
+			}
+			page, err := p.Transcript(ctx, owner, 0, false)
+			if err != nil || len(page.Calls) != 1 || page.Calls[0].Status != "incomplete" || !page.Calls[0].Partial {
+				t.Fatal("unexpected audit", page, err)
+			}
+		})
+	}
+}

@@ -142,7 +142,7 @@ func run(parent context.Context, c config.Config, control *transport.Settings) (
 		return err
 	}
 	*logger = *host.With("component", "core")
-	proxy, err = openProxy(parent, c, r, proxyObserver(control.Telemetry, host))
+	proxy, err = openProxy(parent, c, r, proxyObserver(control.Telemetry))
 	if err != nil {
 		return err
 	}

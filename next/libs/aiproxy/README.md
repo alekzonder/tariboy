@@ -94,8 +94,11 @@ not retry requests or undo recorded usage.
 Set `Config.Observe` to receive one callback per authenticated HTTP request
 or accepted WebSocket turn. A thread or iteration ID identifies the lease.
 The returned function receives `Progress{First: true}` on the first nonempty
-upstream read, then the final status, upstream HTTP status and total payload
+HTTP body read or first complete nonempty WebSocket message, then the
+final status, upstream HTTP status and total payload
 bytes read. Requests with no upstream body receive only the final callback.
 Count HTTP body bytes including SSE syntax and WebSocket message payloads
-excluding frame headers. Observers run inline outside the audit lock and
+excluding frame headers. Client disconnects and canceled WebSocket turns
+report `client_closed` in diagnostics and retain the original audit status.
+Observers run inline outside the audit lock and
 must return promptly. They receive no agent name, credentials or body data.
