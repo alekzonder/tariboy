@@ -4,11 +4,13 @@ package install
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 )
@@ -361,5 +363,62 @@ func TestInvalidInstallationHistory(t *testing.T) {
 		if _, err := s.selectVersion(t.Context(), req); err == nil {
 			t.Fatalf("accepted %+v", req)
 		}
+	}
+}
+
+func TestSourceHistory(t *testing.T) {
+	source := "0.931.1+g0123456789abcdef0123456789abcdef01234567"
+	for _, bad := range []string{source + "/..", "0.931.1+g123", "0.931.1+g", "../" + source} {
+		if validBuild(bad) {
+			t.Fatal(bad)
+		}
+	}
+	if !validBuild(source) {
+		t.Fatal(source)
+	}
+	s := state{History: []string{source, "0.931.1"}}
+	if _, err := s.selectVersion(t.Context(), Request{Version: "0.930.0"}); err == nil {
+		t.Fatal("downgrade")
+	}
+	if got, err := s.selectVersion(t.Context(), Request{Rollback: true}); err != nil || got != "0.931.1" {
+		t.Fatal(got, err)
+	}
+}
+
+func TestRollbackLeavesLegacyReleaseHistoryReadable(t *testing.T) {
+	root := t.TempDir()
+	source := active + "+g0123456789abcdef0123456789abcdef01234567"
+	s := state{History: []string{active, source, previous}, Checks: map[string]string{active: "a", source: "b", previous: "c"}}
+	must(t, s.save(root))
+	data, err := os.ReadFile(filepath.Join(root, stateName))
+	must(t, err)
+	var legacy struct{ History []string }
+	must(t, json.Unmarshal(data, &legacy))
+	if !slices.Equal(legacy.History, []string{active, previous}) {
+		t.Fatal(legacy)
+	}
+	got, err := load(root)
+	must(t, err)
+	if !slices.Equal(got.History, s.History) {
+		t.Fatal(got)
+	}
+}
+
+func TestSourceBackupFailureRestartsPreviousDaemon(t *testing.T) {
+	root, p := fixture(t)
+	path := filepath.Join(root, active, "tariboyd")
+	must(t, p.Start(t.Context(), path))
+	source := active + "+g0123456789abcdef0123456789abcdef01234567"
+	dir := t.TempDir()
+	must(t, os.CopyFS(dir, os.DirFS(filepath.Join(root, previous))))
+	failure := errors.New("backup failed")
+	_, err := Apply(t.Context(), Request{Version: source, SourceDir: dir, Backup: func() error {
+		if p.cmd != nil {
+			t.Fatal("daemon still running")
+		}
+		return failure
+	}}, p)
+	if !errors.Is(err, failure) || p.cmd == nil || p.cmd.Path != path {
+		t.Fatal(err)
 	}
 }

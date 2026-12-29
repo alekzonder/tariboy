@@ -1,5 +1,8 @@
 GO      ?= go
 BINDIR  := bin
+ifeq ($(origin PREFIX),undefined)
+managed_install := $(wildcard $(HOME)/.local/lib/tariboy/next-install.json)
+endif
 PREFIX  ?= $(HOME)/.local/tariboy-next
 INSTALLDIR := $(PREFIX)/bin
 BINARIES := tariboyd tariboy tariboy-shim tariboy-mail
@@ -22,11 +25,20 @@ build-module:
 else
 build: build-core
 
+BUILD_CHANNEL ?= dev
+version_pkg := github.com/alekzonder/tariboy/next/internal/version
 build-core:
-	$(GO) build -trimpath -o "$(BINDIR)/tariboyd" ./cmd/tariboyd
-	$(GO) build -trimpath -o "$(BINDIR)/tariboy" ./cmd/tariboy
-	$(GO) build -trimpath -o "$(BINDIR)/tariboy-shim" ./cmd/tariboy-shim
-	$(GO) build -trimpath -o "$(BINDIR)/tariboy-mail" ./cmd/tariboy-mail
+	@case "$(BUILD_CHANNEL)" in source|release|dev) ;; *) exit 1 ;; esac
+	@set -e; revision=$$(git rev-parse --verify HEAD 2>/dev/null || true); \
+	stamp=""; dirty=false; \
+	if [ -n "$$revision" ]; then \
+		stamp=$$(git show -s --format=%cI "$$revision"); \
+		changes=$$(git status --porcelain --untracked-files=normal -- .); \
+		if [ -n "$$changes" ]; then dirty=true; fi; \
+	fi; \
+	if [ "$(BUILD_CHANNEL)" != dev ]; then test -n "$$revision" && test "$$dirty" = false || exit 1; fi; \
+	$(GO) build -trimpath -buildvcs=false -ldflags "-X $(version_pkg).channel=$(BUILD_CHANNEL) -X $(version_pkg).revision=$$revision -X $(version_pkg).commitTime=$$stamp -X $(version_pkg).dirty=$$dirty" \
+		-o "$(BINDIR)/" $(addprefix ./cmd/,$(BINARIES))
 
 payload_owned = test ! -L "$(PAYLOADDIR)" && test ! -L "$(PAYLOADDIR)/.make-install" && test -f "$(PAYLOADDIR)/.make-install"
 define check_payload_targets
@@ -38,6 +50,11 @@ for b in $(BINARIES); do \
 done
 endef
 
+# Keep explicit prefix installs independent of the managed server.
+ifdef managed_install
+install:
+	python3 scripts/install-source.py
+else
 install: build
 	mkdir -p "$(INSTALLDIR)" "$(PREFIX)/libexec"
 	@set -e; for link in $(BINARIES); do \
@@ -58,6 +75,8 @@ install: build
 		target="$(INSTALLDIR)/$$link"; \
 		test -L "$$target" || ln -s "$(PAYLOADDIR)/$$link" "$$target"; \
 	done
+
+endif
 
 uninstall:
 	@set -e; $(payload_owned) || exit 0; \
@@ -144,6 +163,7 @@ visual-check: chromium ui-visual-check ui-e2e
 backend-check: backend-tests smoke
 	bash scripts/release-test.sh "$(abspath $(BINDIR))" --core-only
 	python3 scripts/update-test.py
+	python3 scripts/install-source-test.py
 
 # ui-e2e packages the production export, including the ui-build checks.
 full-check: backend-check sdk-check ui-check visual-check

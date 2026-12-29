@@ -14,15 +14,17 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/internal/version"
 	"github.com/alekzonder/tariboy/next/libs/authkit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 type identity struct {
-	PID      int    `json:"pid,omitempty"`
-	Version  string `json:"version,omitempty"`
-	Instance string `json:"instance,omitempty"`
+	Build    version.Build `json:"build,omitempty,omitzero"`
+	PID      int           `json:"pid,omitempty"`
+	Version  string        `json:"version,omitempty"`
+	Instance string        `json:"instance,omitempty"`
 }
 
 type status struct {

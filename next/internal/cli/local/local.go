@@ -55,7 +55,7 @@ func Run(ctx context.Context, c config.Config, configArgs, args []string, machin
 		if state.PID == 0 {
 			_, err = fmt.Fprintln(out, state.Status)
 		} else {
-			_, err = fmt.Fprintf(out, "running (pid %d, version %s)\n", state.PID, state.Version)
+			_, err = fmt.Fprintf(out, "running (pid %d, version %s)\n", state.PID, state.Build.Display(state.Version))
 		}
 		return err
 	default:

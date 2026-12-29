@@ -513,15 +513,22 @@ type SchemaDaemonChangedError struct {
 	Data    *json.RawMessage `json:"data,omitempty"`
 	Message string           `json:"message"`
 }
+type SchemaDaemonConfigureBuild struct {
+	Channel    string `json:"channel"`
+	CommitTime string `json:"commit_time"`
+	Dirty      bool   `json:"dirty"`
+	Revision   string `json:"revision"`
+}
 type SchemaDaemonConfigureSettingsResult struct {
-	File     map[string]string `json:"file"`
-	Instance string            `json:"instance"`
-	Next     map[string]string `json:"next"`
-	Path     string            `json:"path"`
-	Pid      int               `json:"pid"`
-	Revision string            `json:"revision"`
-	Running  map[string]string `json:"running"`
-	Version  string            `json:"version"`
+	Build    *SchemaDaemonConfigureBuild `json:"build,omitempty"`
+	File     map[string]string           `json:"file"`
+	Instance string                      `json:"instance"`
+	Next     map[string]string           `json:"next"`
+	Path     string                      `json:"path"`
+	Pid      int                         `json:"pid"`
+	Revision string                      `json:"revision"`
+	Running  map[string]string           `json:"running"`
+	Version  string                      `json:"version"`
 }
 type SchemaDaemonDiscoverCatalog struct {
 	Commands []SchemaDaemonDiscoverOperatorCommand `json:"commands"`
@@ -651,30 +658,51 @@ type SchemaDaemonOperationApproval struct {
 type SchemaDaemonOperationOperationID struct {
 	OperationId int64 `json:"operation_id"`
 }
+type SchemaDaemonReloadBuild struct {
+	Channel    string `json:"channel"`
+	CommitTime string `json:"commit_time"`
+	Dirty      bool   `json:"dirty"`
+	Revision   string `json:"revision"`
+}
 type SchemaDaemonReloadSettingsResult struct {
-	File     map[string]string `json:"file"`
-	Instance string            `json:"instance"`
-	Next     map[string]string `json:"next"`
-	Path     string            `json:"path"`
-	Pid      int               `json:"pid"`
-	Revision string            `json:"revision"`
-	Running  map[string]string `json:"running"`
-	Version  string            `json:"version"`
+	Build    *SchemaDaemonReloadBuild `json:"build,omitempty"`
+	File     map[string]string        `json:"file"`
+	Instance string                   `json:"instance"`
+	Next     map[string]string        `json:"next"`
+	Path     string                   `json:"path"`
+	Pid      int                      `json:"pid"`
+	Revision string                   `json:"revision"`
+	Running  map[string]string        `json:"running"`
+	Version  string                   `json:"version"`
+}
+type SchemaDaemonSettingsBuild struct {
+	Channel    string `json:"channel"`
+	CommitTime string `json:"commit_time"`
+	Dirty      bool   `json:"dirty"`
+	Revision   string `json:"revision"`
 }
 type SchemaDaemonSettingsSettingsResult struct {
-	File     map[string]string `json:"file"`
-	Instance string            `json:"instance"`
-	Next     map[string]string `json:"next"`
-	Path     string            `json:"path"`
-	Pid      int               `json:"pid"`
-	Revision string            `json:"revision"`
-	Running  map[string]string `json:"running"`
-	Version  string            `json:"version"`
+	Build    *SchemaDaemonSettingsBuild `json:"build,omitempty"`
+	File     map[string]string          `json:"file"`
+	Instance string                     `json:"instance"`
+	Next     map[string]string          `json:"next"`
+	Path     string                     `json:"path"`
+	Pid      int                        `json:"pid"`
+	Revision string                     `json:"revision"`
+	Running  map[string]string          `json:"running"`
+	Version  string                     `json:"version"`
+}
+type SchemaDaemonStatusBuild struct {
+	Channel    string `json:"channel"`
+	CommitTime string `json:"commit_time"`
+	Dirty      bool   `json:"dirty"`
+	Revision   string `json:"revision"`
 }
 type SchemaDaemonStatusIdentity struct {
-	Instance string `json:"instance"`
-	Pid      int    `json:"pid"`
-	Version  string `json:"version"`
+	Build    *SchemaDaemonStatusBuild `json:"build,omitempty"`
+	Instance string                   `json:"instance"`
+	Pid      int                      `json:"pid"`
+	Version  string                   `json:"version"`
 }
 type SchemaDaemonStreamedError struct {
 	Code    int              `json:"code"`

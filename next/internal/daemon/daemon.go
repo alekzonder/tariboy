@@ -57,7 +57,7 @@ func run(parent context.Context, c config.Config, control *transport.Settings) (
 	if err := config.PrivateDir(c.RuntimeDir); err != nil {
 		return err
 	}
-	id := api.Identity{PID: os.Getpid(), Instance: "daemon_" + uuid.NewString(), Version: version.Version}
+	id := api.Identity{PID: os.Getpid(), Instance: "daemon_" + uuid.NewString(), Version: version.Version, Build: version.Current()}
 	if c.AuthRecovery {
 		if c.Mode != "secure" {
 			return errors.New("recovery requires secure mode")

@@ -12,8 +12,9 @@ cli() {
     env -i HOME="$tmp" PATH="$tmp/bin:/usr/bin:/bin" TARIBOY_BASE_DIR="$tmp/base" \
         TARIBOY_RUNTIME_DIR="$tmp/run" TARIBOY_SHELL_ENV=1 "$tmp/bin/tariboy" "$@"
 }
-test "$(cli version)" = "$version"
-test "$(cli --version)" = "$version"
+test "$(cli --json version | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')" = "$version"
+test "$(cli --version)" = "$(cli version)"
+test "$("$tmp/bin/tariboyd" --version)" = "$(cli version)"
 test ! -e "$tmp/base"
 trap 'cli daemon stop && rm -rf "$tmp"' EXIT
 cli daemon start

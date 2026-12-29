@@ -260,7 +260,29 @@ function Editor({
         <div className="daemon-content">
           <h2>Daemon</h2>
           <p>
-            tariboyd {snapshot.version} {connected && <>· PID {snapshot.pid}</>}
+            tariboyd {snapshot.version}
+            {snapshot.build && (
+              <span
+                title={[
+                  snapshot.build.revision,
+                  snapshot.build.commit_time,
+                ].join(" ")}
+              >
+                {" · "}
+                {snapshot.build.channel}{" "}
+                {/^[a-f0-9]{40}$/.test(snapshot.build.revision) && (
+                  <a
+                    href={`https://github.com/alekzonder/tariboy/commit/${snapshot.build.revision}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {snapshot.build.revision.slice(0, 8)}
+                  </a>
+                )}
+                {snapshot.build.dirty && "-dirty"}
+              </span>
+            )}{" "}
+            {connected && <>· PID {snapshot.pid}</>}
           </p>
           <p>
             Reload applies the saved recording level without disconnecting

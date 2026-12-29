@@ -17,7 +17,7 @@ import (
 
 func TestOffline(t *testing.T) {
 	t.Parallel()
-	want := Identity{123, "test", "v1"}
+	want := Identity{PID: 123, Instance: "test", Version: "v1"}
 	a, err := New(nil, want, nil)
 	if err != nil {
 		t.Fatal(err)

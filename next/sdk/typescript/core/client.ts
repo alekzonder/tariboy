@@ -53,7 +53,8 @@ export type SchemaCoreTranscriptOwner = { "agent"?: string; "iteration"?: string
 export type SchemaCoreTranscriptPage = { "calls": Array<SchemaCoreTranscriptCall> | null; "more": boolean; "next": bigint; "warning"?: string }
 export type SchemaCoreTranscriptUsage = { "cache_read_tokens"?: bigint; "cache_write_tokens"?: bigint; "cost_usd": number; "input_tokens": bigint; "output_tokens": bigint; "requests": bigint; "unpriced_requests"?: bigint }
 export type SchemaDaemonChangedError = { "code": number; "data"?: unknown; "message": string }
-export type SchemaDaemonConfigureSettingsResult = { "file": Record<string, string> | null; "instance": string; "next": Record<string, string> | null; "path": string; "pid": number; "revision": string; "running": Record<string, string> | null; "version": string }
+export type SchemaDaemonConfigureBuild = { "channel": string; "commit_time": string; "dirty": boolean; "revision": string }
+export type SchemaDaemonConfigureSettingsResult = { "build"?: SchemaDaemonConfigureBuild; "file": Record<string, string> | null; "instance": string; "next": Record<string, string> | null; "path": string; "pid": number; "revision": string; "running": Record<string, string> | null; "version": string }
 export type SchemaDaemonDiscoverCatalog = { "commands": Array<SchemaDaemonDiscoverOperatorCommand> | null; "methods": Array<SchemaDaemonDiscoverMethod> | null }
 export type SchemaDaemonDiscoverColumn = { "field": string; "format"?: string; "parent"?: string; "title"?: string; "truncate"?: boolean; "verbose"?: boolean }
 export type SchemaDaemonDiscoverCommand = { "description"?: string; "examples"?: Array<string>; "fields"?: Array<SchemaDaemonDiscoverField>; "model": string; "output"?: SchemaDaemonDiscoverOutput; "path": string; "related"?: Array<string>; "summary": string; "watchable"?: boolean }
@@ -72,9 +73,12 @@ export type SchemaDaemonOperationPermissions = { "methods"?: Array<string>; "sub
 export type SchemaDaemonOperationProgram = { "name": string; "tools": Array<string> | null }
 export type SchemaDaemonOperationApproval = { "digest": string; "permissions": SchemaDaemonOperationPermissions; "programs"?: Array<SchemaDaemonOperationProgram> }
 export type SchemaDaemonOperationOperationID = { "operation_id": bigint }
-export type SchemaDaemonReloadSettingsResult = { "file": Record<string, string> | null; "instance": string; "next": Record<string, string> | null; "path": string; "pid": number; "revision": string; "running": Record<string, string> | null; "version": string }
-export type SchemaDaemonSettingsSettingsResult = { "file": Record<string, string> | null; "instance": string; "next": Record<string, string> | null; "path": string; "pid": number; "revision": string; "running": Record<string, string> | null; "version": string }
-export type SchemaDaemonStatusIdentity = { "instance": string; "pid": number; "version": string }
+export type SchemaDaemonReloadBuild = { "channel": string; "commit_time": string; "dirty": boolean; "revision": string }
+export type SchemaDaemonReloadSettingsResult = { "build"?: SchemaDaemonReloadBuild; "file": Record<string, string> | null; "instance": string; "next": Record<string, string> | null; "path": string; "pid": number; "revision": string; "running": Record<string, string> | null; "version": string }
+export type SchemaDaemonSettingsBuild = { "channel": string; "commit_time": string; "dirty": boolean; "revision": string }
+export type SchemaDaemonSettingsSettingsResult = { "build"?: SchemaDaemonSettingsBuild; "file": Record<string, string> | null; "instance": string; "next": Record<string, string> | null; "path": string; "pid": number; "revision": string; "running": Record<string, string> | null; "version": string }
+export type SchemaDaemonStatusBuild = { "channel": string; "commit_time": string; "dirty": boolean; "revision": string }
+export type SchemaDaemonStatusIdentity = { "build"?: SchemaDaemonStatusBuild; "instance": string; "pid": number; "version": string }
 export type SchemaDaemonStreamedError = { "code": number; "data"?: unknown; "message": string }
 export type SchemaDaemonUsageUsage = { "cache_read_tokens"?: bigint; "cache_write_tokens"?: bigint; "cost_usd": number; "input_tokens": bigint; "output_tokens": bigint; "requests": bigint; "unpriced_requests"?: bigint }
 export type CoreAgentActivityParams = { "after"?: string }
@@ -680,7 +684,14 @@ const components = {
     }
   },
   "daemon.changed.Error": true,
-  "daemon.configure.settingsResult": true,
+  "daemon.configure.Build": true,
+  "daemon.configure.settingsResult": {
+    "properties": {
+      "build": {
+        "$ref": "#/components/schemas/daemon.configure.Build"
+      }
+    }
+  },
   "daemon.discover.Catalog": {
     "properties": {
       "commands": {
@@ -802,9 +813,30 @@ const components = {
       }
     }
   },
-  "daemon.reload.settingsResult": true,
-  "daemon.settings.settingsResult": true,
-  "daemon.status.Identity": true,
+  "daemon.reload.Build": true,
+  "daemon.reload.settingsResult": {
+    "properties": {
+      "build": {
+        "$ref": "#/components/schemas/daemon.reload.Build"
+      }
+    }
+  },
+  "daemon.settings.Build": true,
+  "daemon.settings.settingsResult": {
+    "properties": {
+      "build": {
+        "$ref": "#/components/schemas/daemon.settings.Build"
+      }
+    }
+  },
+  "daemon.status.Build": true,
+  "daemon.status.Identity": {
+    "properties": {
+      "build": {
+        "$ref": "#/components/schemas/daemon.status.Build"
+      }
+    }
+  },
   "daemon.streamed.Error": true,
   "daemon.usage.Usage": {
     "properties": {

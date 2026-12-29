@@ -10,6 +10,7 @@ inside this tree or use external libraries. Keep helpers beside the daemon.
 | Command | Result |
 | --- | --- |
 | make build | Four executables in bin/ |
+| make install | [Rebuild the managed server](#install-from-main) or install the four binaries under PREFIX |
 | make build-module echo | Echo provider and independent browser UI in bin/modules/echo |
 | make build-module tasks | Tasks and ttasks in bin/modules/tasks |
 | make generate-clients | Export contracts and rebuild Go and TypeScript clients |
@@ -48,6 +49,44 @@ the binary, Go module and backend declarations. Prebuilt files including
 Use go generate ./internal/cli/remote after changing RPC metadata.
 See [architecture](architecture/index.mdx), [state](architecture/state-model.mdx)
 and [operator commands](reference/commands.md).
+
+## Install from main
+
+Run `make install` in `next/` on a managed Linux server with the daemon
+running. Review active operations first. Unset TARIBOY_CONTEXT and
+TARIBOY_RPC_URL and use the original local configuration. The daemon must
+have started without command-line overrides. Make fetches main from origin
+and builds its exact commit in a clean temporary worktree. Only run this
+against a trusted origin. Local edits stay out of the installation.
+
+Make builds Core and each installed module available in that checkout,
+including UI Host and Tasks. Permission changes require manual review.
+It stops the daemon, copies the base to a private backup, activates the
+new programs and restarts with the original environment. The previous
+programs stay available for [rollback](releases.mdx). Keep enough free space
+for both copies. Protect the printed backup path, which contains credentials
+and history. A failed module activation attempts to restore that module.
+Earlier module changes and database migrations may still require manual
+recovery. Reload the browser after the update.
+
+Repeating the command skips an already completed commit with the same
+module list and healthy enabled modules. Use `make install FORCE=1` to
+rebuild and rerun activation. A different binary payload for an existing
+commit is refused to preserve rollback integrity. An older release number
+is refused even if the commit is newer.
+
+With an explicit `PREFIX` or without a managed installation, `make install`
+keeps the separate four-program developer installation. It leaves running
+services alone.
+
+## Build identity
+
+`make build` and `make build-core` stamp development binaries with HEAD and
+its commit time. A dirty checkout under next/ adds `-dirty`. Without Git
+metadata the revision and time are empty. The release workflow sets
+`BUILD_CHANNEL=release` and managed installs use `BUILD_CHANNEL=source`.
+These two channels require a clean checkout. Only the release procedure
+changes the numeric version.
 
 ## Next runtime checks
 
