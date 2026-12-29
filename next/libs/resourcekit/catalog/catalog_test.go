@@ -430,3 +430,54 @@ enabled = false
 		t.Fatal("cross-harness leak")
 	}
 }
+
+func TestClaudeSyncInOpenCode(t *testing.T) {
+	home := t.TempDir()
+	env := []string{"HOME=" + home, "PATH=" + home}
+	c := New(t.TempDir(), env)
+	for _, h := range []string{"opencode", "claude", "codex"} {
+		put(t, home, h, "#!/bin/sh\nexit 1\n")
+	}
+	const syncDir = ".claude/skills/synced/"
+	const account = "private-account"
+	put(t, home, syncDir+".bucket-"+account, "")
+	put(t, home, syncDir+account+"/manifest.json", `{"skills":[{"name":"deep-research"}]}`)
+	putSkill(t, home, syncDir+account, "deep-research")
+	putSkill(t, home, syncDir+account, "stale")
+	putSkill(t, home, syncDir+"old", "other")
+	putSkill(t, home, ".claude/skills/.trash", "deleted")
+	q := LibraryQuery{Harness: "opencode", Kind: "skill"}
+	page := list(t, c, q)
+	if len(page.Entries) != 1 || page.Entries[0].Name != "deep-research" || page.Entries[0].Writable {
+		t.Fatal(page)
+	}
+	ref := page.Entries[0].Ref
+	data, _ := json.Marshal(page)
+	if strings.Contains(string(data), account) || !strings.Contains(string(data), "Claude.ai Sync") {
+		t.Fatal(string(data))
+	}
+	if tree, err := c.Resolve(t.Context(), ref, q); err != nil || tree.Entry.Ref != ref {
+		t.Fatal(err)
+	}
+	native, err := Native(t.Context(), env, q)
+	if err != nil || len(native) != 1 || native[0].Ref != ref {
+		t.Fatal(native, err)
+	}
+	for _, h := range []string{"claude", "codex"} {
+		if len(list(t, c, LibraryQuery{Harness: h, Kind: "skill"}).Entries) != 0 {
+			t.Fatal(h)
+		}
+	}
+	marker := filepath.Join(home, syncDir+".bucket-old")
+	put(t, home, syncDir+".bucket-old", "")
+	if len(list(t, c, q).Entries) != 0 {
+		t.Fatal("ambiguous account caches")
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	put(t, home, syncDir+account+"/manifest.json", `{"skills":[]}`)
+	if _, err := c.Resolve(t.Context(), ref, q); err == nil {
+		t.Fatal("removed skill resolved")
+	}
+}
