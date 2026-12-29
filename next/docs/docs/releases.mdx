@@ -24,7 +24,8 @@ is required. Checksums in the same release detect damaged downloads.
 Installation creates four command links in ~/.local/bin through
 ~/.local/lib/tariboy/current. It leaves the daemon stopped. The installer
 refuses previous installations and occupied command paths. A developer
-build installed with make install uses its own prefix.
+build installed with an explicit `PREFIX` uses its own prefix. On a managed
+host, [make install](development.mdx#install-from-main) rebuilds the active server and installed modules from source.
 
 Before replacing a legacy installation, finish all agent work, stop its
 daemon, preserve the old programs, command links and data separately
@@ -558,6 +559,11 @@ on PATH. Leave both unset to follow the new release's sibling helpers.
 Stop other instances from this installation first. Updates serialize
 with CLI lifecycle commands. A compatible shim continues during a restart,
 although in-flight calls can fail.
+
+Source builds use a directory named by the numeric version, `+g` and the
+full commit hash. Two commits with the same numeric version can be rolled
+back independently. An explicit update to the numeric version selects the
+published release. Older CLIs only see the release history.
 
 Rollback returns to the previous confirmed next installation. It requires a
 successful upgrade and preserves the database. Cleanup retains five recent

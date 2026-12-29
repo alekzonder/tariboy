@@ -9,8 +9,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"github.com/alekzonder/tariboy/next/internal/release"
 )
 
 // Linux refuses a writable open of a running executable (ETXTBSY), even
@@ -83,7 +81,7 @@ func (s state) running(ctx context.Context, d Daemon, root, v string) (bool, err
 	}
 	// A second instance of the same executable remains busy after Stop.
 	for version := range s.Checks {
-		if !release.Valid(version) || (pid > 0 && version == v) {
+		if !validBuild(version) || (pid > 0 && version == v) {
 			continue
 		}
 		path := filepath.Join(dir, version)

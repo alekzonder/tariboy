@@ -15,10 +15,12 @@ import (
 )
 
 type Request struct {
-	Version, Directory string
-	Rollback, Cleanup  bool
-	Keep               int
-	Helpers            []string
+	Version, Directory  string
+	Rollback, Cleanup   bool
+	Keep                int
+	Helpers             []string
+	SourceDir, Instance string
+	Backup              func() error
 }
 
 // Daemon reports (0, "", nil) only for a known stopped instance.
@@ -39,7 +41,7 @@ func Apply(ctx context.Context, r Request, d Daemon) (string, error) {
 	}
 	info, err := os.Lstat(root)
 	if os.IsNotExist(err) {
-		if r.Directory == "" {
+		if r.Directory == "" || r.SourceDir != "" {
 			return "", errors.New("no installation, run install.sh first")
 		}
 		return bootstrap(ctx, r, root, bin)
@@ -76,11 +78,16 @@ func Apply(ctx context.Context, r Request, d Daemon) (string, error) {
 	if err = s.verify(root, current); err != nil {
 		return "", err
 	}
-	if current != target {
-		if err = s.prepare(ctx, root, target, ""); err != nil {
+	if current != target || r.SourceDir != "" {
+		if r.SourceDir != "" {
+			err = s.prepareBuild(root, target, r.SourceDir)
+		} else {
+			err = s.prepare(ctx, root, target, "")
+		}
+		if err != nil {
 			return "", err
 		}
-		if err = s.activate(ctx, d, root, bin, target); err != nil {
+		if err = s.activate(ctx, d, root, bin, target, r.Backup); err != nil {
 			return "", err
 		}
 	}
@@ -103,6 +110,12 @@ func (s state) selectVersion(ctx context.Context, r Request) (string, error) {
 		return s.History[1], nil
 	}
 	v := r.Version
+	if r.SourceDir != "" {
+		if !validBuild(v) || baseVersion(v) == v || release.Compare(baseVersion(v), baseVersion(s.History[0])) < 0 || r.Backup == nil {
+			return "", errors.New("invalid or older source build")
+		}
+		return v, nil
+	}
 	if v == "" {
 		var err error
 		v, err = release.Latest(ctx)
@@ -113,7 +126,7 @@ func (s state) selectVersion(ctx context.Context, r Request) (string, error) {
 	if !release.Valid(v) {
 		return "", fmt.Errorf("invalid release %q", v)
 	}
-	if release.Compare(v, s.History[0]) < 0 {
+	if release.Compare(v, baseVersion(s.History[0])) < 0 {
 		return "", errors.New("use tariboy rollback to downgrade")
 	}
 	return v, nil
@@ -196,7 +209,7 @@ func compatible(ctx context.Context, d Daemon, root, v string) error {
 	return nil
 }
 
-func (s *state) activate(ctx context.Context, d Daemon, root, bin, v string) error {
+func (s *state) activate(ctx context.Context, d Daemon, root, bin, v string, backup func() error) error {
 	old := s.History[0]
 	if err := compatible(ctx, d, root, v); err != nil {
 		return err
@@ -214,6 +227,9 @@ func (s *state) activate(ctx context.Context, d Daemon, root, bin, v string) err
 	}
 	if live {
 		err = s.stop(ctx, d, root, old)
+	}
+	if err == nil && backup != nil {
+		err = backup()
 	}
 	if err == nil {
 		err = point(root, old, v)
@@ -251,7 +267,7 @@ func (s *state) recover(ctx context.Context, d Daemon, root, bin string) (err er
 	}
 	// The first install already published a complete tree. Finish creating
 	// missing command links. For updates, undo any unconfirmed switch.
-	initial := p.Target == old
+	initial := p.Target == old && !p.Running
 	if err = checkLinks(root, bin, initial, initial); err != nil {
 		return err
 	}
@@ -288,4 +304,24 @@ func (s *state) recover(ctx context.Context, d Daemon, root, bin string) (err er
 	}
 	s.Pending = nil
 	return s.save(root)
+}
+
+// Source builds are staged beside the installation, never over a running executable.
+func (s state) prepareBuild(root, v, dir string) error {
+	sum, err := digest(dir)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(root, v)
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		if s.Checks[v] != sum {
+			return fmt.Errorf("different payload already stored for %s", v)
+		}
+		return s.verify(root, v)
+	}
+	s.Checks[v] = sum
+	if err = s.save(root); err != nil {
+		return err
+	}
+	return os.Rename(dir, path)
 }

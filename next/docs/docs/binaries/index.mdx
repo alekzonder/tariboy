@@ -7,7 +7,8 @@ sidebar:
 ---
 
 `make build` and `make build-core` produce the same four executables in
-`bin/`. Use `make install` for those four. Keep them together so the
+`bin/`. Use `make install PREFIX="$HOME/.local/tariboy-next"` for those four.
+On a managed server, [make install](../development.mdx#install-from-main) also updates installed modules. Keep them together so the
 daemon can find the helpers.
 
 | Executable | Responsibility |

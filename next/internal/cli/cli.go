@@ -296,9 +296,12 @@ func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.
 	switch b.Definition.Path {
 	case "version":
 		if o.machine {
-			return json.NewEncoder(out).Encode(map[string]string{"version": version.Version})
+			return json.NewEncoder(out).Encode(struct {
+				Version string `json:"version"`
+				version.Build
+			}{version.Version, version.Current()})
 		}
-		_, err := fmt.Fprintln(out, version.Version)
+		_, err := fmt.Fprintln(out, version.Current().Display(version.Version))
 		return err
 	case "module.link", "module.unlink":
 		return local.Program(b.Definition.Path, p, o.machine, out)

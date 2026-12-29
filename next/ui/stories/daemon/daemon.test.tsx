@@ -154,3 +154,16 @@ test("search links to each connection once, without searching field values", () 
   fireEvent.click(view.getByRole("link", { name: "Studio B / Connection" }));
   expect(location.pathname).toContain("/s/B/settings/connection");
 });
+
+test("daemon shows its source commit separately from the configuration revision", () => {
+  const view = render(
+    <Example screen="core.daemon" daemon={{ service: true }} />,
+  );
+  const commit = view.getByRole("link", { name: "01234567" });
+  expect(commit.getAttribute("href")).toBe(
+    "https://github.com/alekzonder/tariboy/commit/0123456789abcdef0123456789abcdef01234567",
+  );
+  expect(view.getByText(/tariboyd 0.929.1/).textContent).toContain(
+    "source 01234567",
+  );
+});

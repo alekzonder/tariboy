@@ -7,8 +7,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/alekzonder/tariboy/next/internal/release"
@@ -80,9 +82,10 @@ func exclusive(f *os.File, message string) (func(), error) {
 // History is most recent successful activation first. Checks includes
 // verified candidates that failed to start, so they can be retried safely.
 type state struct {
-	History []string
-	Checks  map[string]string
-	Pending *transaction
+	History      []string
+	BuildHistory []string `json:",omitempty"`
+	Checks       map[string]string
+	Pending      *transaction
 }
 
 type transaction struct {
@@ -92,6 +95,18 @@ type transaction struct {
 }
 
 const stateName = "next-install.json"
+
+var gitRevision = regexp.MustCompile(`^[a-f0-9]{40}$`)
+
+func baseVersion(v string) string {
+	base, _, _ := strings.Cut(v, "+g")
+	return base
+}
+
+func validBuild(v string) bool {
+	base, rev, source := strings.Cut(v, "+g")
+	return release.Valid(base) && (!source || gitRevision.MatchString(rev))
+}
 
 func load(root string) (state, error) {
 	var s state
@@ -110,12 +125,18 @@ func load(root string) (state, error) {
 	if len(s.History) == 0 {
 		return s, fmt.Errorf("empty history in %s", path)
 	}
+	if len(s.BuildHistory) > 0 {
+		if s.BuildHistory[0] != s.History[0] {
+			return s, fmt.Errorf("inconsistent build history in %s", path)
+		}
+		s.History, s.BuildHistory = s.BuildHistory, nil
+	}
 	for _, v := range s.History {
-		if !release.Valid(v) || s.Checks[v] == "" {
+		if !validBuild(v) || s.Checks[v] == "" {
 			return s, fmt.Errorf("invalid history in %s", path)
 		}
 	}
-	if p := s.Pending; p != nil && (!release.Valid(p.Target) || s.Checks[p.Target] == "") {
+	if p := s.Pending; p != nil && (!validBuild(p.Target) || s.Checks[p.Target] == "") {
 		return s, fmt.Errorf("invalid transaction in %s", path)
 	}
 	return s, nil
@@ -127,6 +148,13 @@ func (s state) save(root string) error {
 		return err
 	}
 	defer os.Remove(f.Name())
+	// Older release CLIs reject nonnumeric history after a rollback.
+	if len(s.History) > 0 && release.Valid(s.History[0]) {
+		releases := slices.DeleteFunc(slices.Clone(s.History), func(v string) bool { return !release.Valid(v) })
+		if len(releases) != len(s.History) {
+			s.BuildHistory, s.History = s.History, releases
+		}
+	}
 	err = json.NewEncoder(f).Encode(s)
 	if err == nil {
 		err = f.Sync()
@@ -292,7 +320,7 @@ func (s state) cleanup(root string, keep int, helpers []string) error {
 	}
 	keep = max(2, keep)
 	for v := range s.Checks {
-		if !release.Valid(v) || slices.Contains(pinned, v) || slices.Contains(s.History[:min(keep, len(s.History))], v) {
+		if !validBuild(v) || slices.Contains(pinned, v) || slices.Contains(s.History[:min(keep, len(s.History))], v) {
 			continue
 		}
 		if s.verify(root, v) != nil {

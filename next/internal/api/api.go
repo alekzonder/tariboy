@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/internal/version"
 	"github.com/alekzonder/tariboy/next/libs/aiproxy"
 	"github.com/alekzonder/tariboy/next/libs/commandkit"
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
@@ -23,9 +24,10 @@ import (
 )
 
 type Identity struct {
-	PID      int    `json:"pid"`
-	Instance string `json:"instance"`
-	Version  string `json:"version"`
+	Build    version.Build `json:"build,omitempty,omitzero"`
+	PID      int           `json:"pid"`
+	Instance string        `json:"instance"`
+	Version  string        `json:"version"`
 }
 
 type OperatorIdentity struct {

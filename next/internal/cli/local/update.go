@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/internal/config"
@@ -37,6 +38,13 @@ func UpdateRequest(args []string) (install.Request, error) {
 	var r install.Request
 	switch args[0] {
 	case "_install":
+		b := version.Current()
+		if len(args) == 5 && args[1] == "source" && b.Channel == "source" && !b.Dirty && b.Revision == args[2] && args[3] != "" && filepath.IsAbs(args[4]) {
+			r.Version = version.Version + "+g" + b.Revision
+			r.SourceDir = filepath.Join(args[4], "new")
+			r.Instance = args[3]
+			return r, nil
+		}
 		if len(args) != 3 || args[1] != version.Version || args[2] == "" {
 			return r, errors.New("invalid bootstrap version or directory")
 		}
@@ -86,7 +94,19 @@ func Update(ctx context.Context, c config.Config, flags []string, r install.Requ
 			return err
 		}
 	}
-	active, err := install.Apply(ctx, r, &managedDaemon{settings: c, flags: flags})
+	daemon := &managedDaemon{settings: c, flags: flags}
+	if r.SourceDir != "" {
+		if _, _, err := daemon.Status(ctx); err != nil {
+			return err
+		}
+		if daemon.last.Instance != r.Instance {
+			return errors.New("daemon changed during build")
+		}
+		r.Backup = func() error {
+			return exec.CommandContext(ctx, "cp", "-a", "--reflink=auto", "--", c.BaseDir, filepath.Join(filepath.Dir(r.SourceDir), "base")).Run()
+		}
+	}
+	active, err := install.Apply(ctx, r, daemon)
 	if err != nil {
 		return err
 	}
@@ -114,7 +134,11 @@ func (d *managedDaemon) Status(ctx context.Context) (int, string, error) {
 		return 0, "", errors.New("daemon configuration differs, use its original launch settings or stop it explicitly")
 	}
 	d.last = s
-	return s.PID, s.Version, nil
+	v := s.Version
+	if s.Build.Channel == "source" {
+		v += "+g" + s.Build.Revision
+	}
+	return s.PID, v, nil
 }
 
 func (d *managedDaemon) Stop(ctx context.Context) error {

@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.15.0"
+    "version": "1.16.0"
   },
   "x-tariboy-apis": {
-    "core": "1.15.0"
+    "core": "1.16.0"
   },
   "methods": [
     {
@@ -6899,9 +6899,36 @@
         ],
         "type": "object"
       },
+      "daemon.configure.Build": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "commit_time": {
+            "type": "string"
+          },
+          "dirty": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "revision",
+          "commit_time",
+          "dirty"
+        ],
+        "type": "object"
+      },
       "daemon.configure.settingsResult": {
         "additionalProperties": false,
         "properties": {
+          "build": {
+            "$ref": "#/components/schemas/daemon.configure.Build"
+          },
           "file": {
             "additionalProperties": {
               "type": "string"
@@ -7487,9 +7514,36 @@
         ],
         "type": "object"
       },
+      "daemon.reload.Build": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "commit_time": {
+            "type": "string"
+          },
+          "dirty": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "revision",
+          "commit_time",
+          "dirty"
+        ],
+        "type": "object"
+      },
       "daemon.reload.settingsResult": {
         "additionalProperties": false,
         "properties": {
+          "build": {
+            "$ref": "#/components/schemas/daemon.reload.Build"
+          },
           "file": {
             "additionalProperties": {
               "type": "string"
@@ -7542,12 +7596,39 @@
           "file",
           "running",
           "next"
+        ],
+        "type": "object"
+      },
+      "daemon.settings.Build": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "commit_time": {
+            "type": "string"
+          },
+          "dirty": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "revision",
+          "commit_time",
+          "dirty"
         ],
         "type": "object"
       },
       "daemon.settings.settingsResult": {
         "additionalProperties": false,
         "properties": {
+          "build": {
+            "$ref": "#/components/schemas/daemon.settings.Build"
+          },
           "file": {
             "additionalProperties": {
               "type": "string"
@@ -7603,9 +7684,36 @@
         ],
         "type": "object"
       },
+      "daemon.status.Build": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "commit_time": {
+            "type": "string"
+          },
+          "dirty": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "revision",
+          "commit_time",
+          "dirty"
+        ],
+        "type": "object"
+      },
       "daemon.status.Identity": {
         "additionalProperties": false,
         "properties": {
+          "build": {
+            "$ref": "#/components/schemas/daemon.status.Build"
+          },
           "instance": {
             "type": "string"
           },

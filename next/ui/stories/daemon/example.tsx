@@ -61,6 +61,12 @@ function snapshot(id: string, daemon?: Scenario): DaemonSettingsResult {
     instance: id,
     revision: "1",
     version: "0.929.1",
+    build: {
+      channel: "source",
+      revision: "0123456789abcdef0123456789abcdef01234567",
+      commit_time: "2026-12-27T09:00:00Z",
+      dirty: false,
+    },
     pid: id === "A" ? 18426 : 19384,
     path: "/etc/tariboy/config.yaml",
   };

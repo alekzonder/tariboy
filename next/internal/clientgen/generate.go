@@ -194,7 +194,7 @@ func rpcClient(d contract.Document, owner string) (client, error) {
 
 // Keep the baseline for callers that don't use newer options.
 func (c *client) minimumVersion(op *operation, fields object, version string) {
-	if c.owner != "core" || !slices.Contains([]string{"1.9.0", "1.10.0", "1.11.0", "1.12.0", "1.13.0", "1.14.0", "1.15.0"}, version) {
+	if c.owner != "core" || !slices.Contains([]string{"1.9.0", "1.10.0", "1.11.0", "1.12.0", "1.13.0", "1.14.0", "1.15.0", "1.16.0"}, version) {
 		return
 	}
 	c.version = "1.8.0"

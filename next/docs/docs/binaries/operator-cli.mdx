@@ -29,6 +29,19 @@ PID or assume it is safe to start another instance.
 See the [command reference](../reference/commands.md) for discovery and
 [configuration](../architecture/state-model.mdx) for paths.
 
+## Identify a build
+
+`tariboy version` identifies the CLI. `tariboyd --version` identifies the
+daemon binary on PATH. Use `tariboy daemon status` for the running process
+or open Settings → Server → Daemon in the Web UI. Official releases print
+a numeric version. Source and development builds also show the channel and
+eight characters of the Git commit.
+
+Scripts should read `version` from `tariboy --json version`. The response
+also includes `channel`, `revision` (full commit), `commit_time` and `dirty`.
+In `tariboy --json daemon status` these fields belong to the running
+daemon's optional `build` object.
+
 ## Interactive workspace
 
 Run `tariboy tui` or `tariboy --context team tui` in a terminal. The

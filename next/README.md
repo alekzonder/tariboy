@@ -53,7 +53,10 @@ Review the whole image before assignment. Its servers run with your OS permissio
 ## Distribution
 
 `make build` and `make build-core` build four programs in `bin/`.
-Keep them together. The repository version is `0.931.1`.
+Keep them together. On a managed Linux installation, [make install](docs/docs/development.mdx#install-from-main)
+fetches and deploys origin/main and restarts the running daemon. Use
+`make install PREFIX="$HOME/.local/tariboy-next"` for a separate local build.
+The repository version is `0.931.1`.
 
 | Program | Role |
 | --- | --- |
