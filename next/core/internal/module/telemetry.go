@@ -3,8 +3,6 @@ package module
 import (
 	"context"
 	"encoding/json"
-	"sync"
-	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/service"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -29,27 +27,6 @@ func (h Hooks) outgoing(ctx context.Context) context.Context {
 
 func (h Hooks) collecting() bool {
 	return h.Collect != nil && (h.ProcessPolicy.Tracing || h.ProcessPolicy.Logs)
-}
-
-type batchLimit struct {
-	mu    sync.Mutex
-	until time.Time
-	count int
-}
-
-func (l *batchLimit) allow() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := time.Now()
-	if !now.Before(l.until) {
-		l.until = now.Add(time.Minute)
-		l.count = 0
-	}
-	if l.count >= 600 {
-		return false
-	}
-	l.count++
-	return true
 }
 
 func (h *Host) callbacks(reg *rpckit.Registry, s *Session, published <-chan struct{}) error {
@@ -80,9 +57,9 @@ func (h *Host) callbacks(reg *rpckit.Registry, s *Session, published <-chan stru
 	type submission struct {
 		Records json.RawMessage `json:"records"`
 	}
-	var limit batchLimit
+	var limit service.BatchLimit
 	return rpckit.Register(reg, telemetryMethod, func(ctx context.Context, b submission) (bool, error) {
-		if len(b.Records) == 0 || len(b.Records) > 64<<10 || !limit.allow() || ctx.Err() != nil || h.Ready(s.Manifest.Name) != s {
+		if len(b.Records) == 0 || len(b.Records) > 64<<10 || !limit.Allow() || ctx.Err() != nil || h.Ready(s.Manifest.Name) != s {
 			return false, service.Denied()
 		}
 		if h.hooks.Collect(b.Records, "provider") != nil {

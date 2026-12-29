@@ -114,6 +114,13 @@ per read. Each shim buffers at most 64 records or 64 KiB. Short-lived
 processes, offline periods and shutdown can leave records uncollected.
 No diagnostic data goes into the prompt, environment or terminal stream.
 
+For commands run by agents, start with the iteration ID on
+`core.mail.send`, `core.tool.list` or `core.tool.call`. Follow the trace ID to
+`tool.rpc.mail` (tmail), `tool.rpc.call` (discovery) or `tool.rpc.invoke`
+(ttool and ttasks). Each command checks the host policy on the private
+socket. Discovery and submission each have a 100 ms timeout. A failure
+can drop diagnostics. It never triggers a retry of the command.
+
 The private files rotate independently under the system log limits.
 Each sink accepts debug, info, warn and error. The longest matching
 dotted prefix in its own `components` mapping wins. The example sends

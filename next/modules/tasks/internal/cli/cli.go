@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/libs/commandkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
 	"github.com/alekzonder/tariboy/next/modules/tasks/internal/taskerr"
 )
 
@@ -25,7 +25,7 @@ func operator(ctx context.Context, args ...string) *exec.Cmd {
 	return exec.CommandContext(ctx, "tariboy", append([]string{"tasks"}, args...)...)
 }
 
-func tool(ctx context.Context, client *rpckit.HTTPClient, name string, params map[string]any, result any) error {
+func tool(ctx context.Context, client *observe.ToolClient, name string, params map[string]any, result any) error {
 	err := client.Call(ctx, "core.tool.call", map[string]any{"name": "tasks." + name, "params": params}, result)
 	if e, ok := errors.AsType[*rpckit.Error](err); ok {
 		if d := taskerr.Decode(e.Data); d != nil {
@@ -35,7 +35,7 @@ func tool(ctx context.Context, client *rpckit.HTTPClient, name string, params ma
 	return err
 }
 
-func version(ctx context.Context, client *rpckit.HTTPClient, key string) (int64, error) {
+func version(ctx context.Context, client *observe.ToolClient, key string) (int64, error) {
 	var item struct {
 		Version int64 `json:"version"`
 	}
@@ -134,14 +134,14 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 }
 
 func execute(ctx context.Context, args []string, out io.Writer, name string, params map[string]any, compact bool) error {
-	var client *rpckit.HTTPClient
+	var client *observe.ToolClient
 	if slices.ContainsFunc(markers, func(k string) bool { _, set := os.LookupEnv(k); return set }) {
 		socket, token := os.Getenv("TARIBOY_TOOLS_SOCKET"), os.Getenv("TARIBOY_TOOLS_TOKEN")
 		if !filepath.IsAbs(socket) || token == "" {
 			return errors.New("incomplete iteration environment")
 		}
-		client = &rpckit.HTTPClient{URL: "http://local/", Client: rpckit.UnixClient(socket), Header: http.Header{"Authorization": {"Bearer " + token}}}
-		defer client.Client.CloseIdleConnections()
+		client = observe.NewToolClient(socket, token)
+		defer client.Close()
 	}
 	if slices.Contains([]string{"update", "assign", "move", "done"}, name) && params["version"] == nil {
 		v, err := version(ctx, client, params["key"].(string))

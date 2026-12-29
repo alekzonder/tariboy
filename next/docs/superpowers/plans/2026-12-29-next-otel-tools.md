@@ -27,7 +27,7 @@
 
 **Files:** core/tools.go, core/shim/tool.go, cmd/tariboy-mail, modules/tasks/internal/cli, libs/rpckit/observe, daemon catalog and support docs.
 
-**Interfaces:** GET /telemetry and POST /telemetry over the private socket with the existing bearer and X-Tariboy-Grant (mail, tool.list or the concrete granted module.tool). The body is observe.Policy on discovery or a batch of tool records on submission. Use observe.NewToolClient(socket,token) with Call and Close.
+**Interfaces:** GET /telemetry and POST /telemetry over the private socket with the existing bearer and X-Tariboy-Grant (mail, core.tool.list or the concrete granted module.tool). The body is observe.Policy on discovery or a batch of tool records on submission. Use observe.NewToolClient(socket,token) with Call and Close.
 
 - [ ] Write focused tests for the five behaviors above against the public entry points.
 - [ ] Run `go test ./core ./core/shim ./cmd/tariboy-mail ./modules/tasks/internal/cli ./libs/rpckit/observe ./internal/daemon` and confirm missing or incorrect traces.
