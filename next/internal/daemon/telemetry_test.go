@@ -132,3 +132,16 @@ func TestDaemonTelemetry(t *testing.T) {
 		t.Fatal(server, child, log)
 	}
 }
+
+func TestDiagnosticCatalog(t *testing.T) {
+	for _, name := range []string{"operation.canceled", "iteration.busy", "thread.lost", "Operation canceled", "Starting core.image.pull", "rpc.core.thread.send"} {
+		if !diagnosticName(name) {
+			t.Errorf("dropped %q", name)
+		}
+	}
+	for _, name := range []string{"operation.private", "Starting private", "core.thread.send: private"} {
+		if diagnosticName(name) {
+			t.Error("allowed private data")
+		}
+	}
+}

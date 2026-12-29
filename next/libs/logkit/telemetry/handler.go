@@ -64,6 +64,11 @@ func (d destination) Handle(ctx context.Context, r slog.Record) error {
 	return d.Handler.Handle(ctx, r)
 }
 
+// SystemHandler applies the system levels without fan-out.
+func (p *Pipeline) SystemHandler(base slog.Handler) slog.Handler {
+	return destination{base, p.opts.System}
+}
+
 // Handler combines an optional system handler with the configured diagnostic sinks.
 // Allow DEBUG in base when using component overrides so this handler can filter it.
 func (p *Pipeline) Handler(base slog.Handler) slog.Handler {
@@ -71,7 +76,7 @@ func (p *Pipeline) Handler(base slog.Handler) slog.Handler {
 	if base != nil {
 		// In the default setup logkit owns its live level.
 		if p.bridge != nil || p.opts.Console != nil || len(p.opts.System.Components) > 0 || p.opts.System.Level != 0 || p.opts.System.Base != nil {
-			base = destination{base, p.opts.System}
+			base = p.SystemHandler(base)
 		}
 		handlers = append(handlers, base)
 	}
@@ -136,11 +141,14 @@ func (h safeHandler) Handle(ctx context.Context, s slog.Record) error {
 	s.Attrs(h.collect)
 	h.meta.Message = s.Message
 	m := h.meta.Sanitized(ctx)
-	if !h.opts.allowed(m.Message) {
-		m.Message = "[redacted]"
-	}
 	if !h.opts.allowed(m.Code) {
 		m.Code = ""
+	}
+	if !h.opts.allowed(m.Message) {
+		m.Message = m.Code
+		if m.Message == "" {
+			m.Message = "[redacted]"
+		}
 	}
 	if !h.opts.allowed(m.Component) {
 		m.Component = "system"

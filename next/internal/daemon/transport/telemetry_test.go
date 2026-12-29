@@ -31,7 +31,7 @@ func TestTelemetryBoundary(t *testing.T) {
 	s.access.Recovery = true
 	request("GET", 403)
 	s.access.Recovery = false
-	p, err := telemetry.Open(t.TempDir(), telemetry.Options{Tracing: true})
+	p, err := telemetry.Open(t.TempDir()+"/telemetry", telemetry.Options{Tracing: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -22,7 +22,7 @@ func clientRecord() Record {
 }
 
 func TestIngestOperator(t *testing.T) {
-	dir := t.TempDir()
+	dir := t.TempDir() + "/telemetry"
 	p, err := Open(dir, Options{Service: "tariboyd", Tracing: true, Local: Levels{Level: slog.LevelWarn, Components: map[string]slog.Level{"web.rpc": slog.LevelDebug}}})
 	if err != nil {
 		t.Fatal(err)

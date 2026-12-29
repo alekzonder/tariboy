@@ -213,3 +213,37 @@ func TestDisabledTraceRPC(t *testing.T) {
 		t.Fatal("remote trace context retained when disabled")
 	}
 }
+
+func TestAdminTraceRPC(t *testing.T) {
+	p, err := telemetry.Open(t.TempDir()+"/telemetry", telemetry.Options{Tracing: true})
+	check(t, err)
+	defer p.Close()
+	s := &Server{access: Access{Kind: Admin, Settings: &Settings{Telemetry: p}}}
+	ctx := rpckit.WithTraceparent(t.Context(), "00-11111111111111111111111111111111-2222222222222222-01")
+	got, end := s.requestContext(ctx, "daemon.status")
+	if end != nil || trace.SpanContextFromContext(got).IsValid() || rpckit.Traceparent(got) != "" {
+		t.Fatal("admin RPC propagated caller telemetry")
+	}
+}
+
+func TestRPCContextOutcome(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "trace")
+	p, err := telemetry.Open(dir, telemetry.Options{Tracing: true})
+	check(t, err)
+	s := &Server{access: Access{Kind: Local, Settings: &Settings{Telemetry: p}}}
+	for _, fail := range []bool{true, false} {
+		ctx, cancel := context.WithCancel(t.Context())
+		_, finish := s.traceRPC(ctx, "core.thread.send", newRequestID())
+		cancel()
+		if fail {
+			finish(&rpckit.Error{Code: -32000})
+		} else {
+			finish(nil)
+		}
+	}
+	check(t, p.Close())
+	spans := rpcRecords(t, dir, "spans")
+	if len(spans) != 2 || spans[0].Attrs["outcome"] != "canceled" || spans[1].Attrs["outcome"] != "success" {
+		t.Fatal(spans)
+	}
+}

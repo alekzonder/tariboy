@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"strings"
 
 	"github.com/alekzonder/tariboy/next/internal/daemon/transport"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
@@ -15,6 +16,11 @@ func diagnosticName(s string) bool {
 	switch s {
 	case "system", "daemon", "rpc", "operation", "operations", "core",
 		"listening", "stopping", "Operation cleanup incomplete", "authentication", "RPC request",
+		"operation.canceled", "Operation canceled", "operation.result_too_large", "operation.interrupted", "operation.storage_error",
+		"module.invalid_result", "request_failed", "harness.permission_mode", "image.not_found", "image.registry_failed",
+		"iteration.busy", "iteration.detached", "iteration.dimensions", "iteration.invalid_keys", "iteration.no_steering",
+		"iteration.no_terminal", "iteration.terminal_unavailable", "iteration.unavailable", "iteration.uncertain",
+		"library.rejected", "thread.busy", "thread.idle", "thread.lost", "thread.uncertain",
 		"operation.started", "operation.finished", "delivery.accepted", "delivery.steer", "delivery.send",
 		"thread changed", "thread observation failed", "thread poll failed", "mail expiration", "iteration loop",
 		"iteration", "iteration ended", "iteration log unavailable", "agent API", "remove iteration programs",
@@ -31,6 +37,9 @@ func diagnosticName(s string) bool {
 		"core.iteration.launch", "core.iteration.recover", "core.iteration.finish", "core.iteration.send", "core.iteration.send_keys",
 		"core.iteration.wait", "core.iteration.steer", "core.iteration.cancel", "core.iteration.history", "core.iteration.respond":
 		return true
+	}
+	if method, ok := strings.CutPrefix(s, "Starting "); ok {
+		return transport.RPCName("rpc." + method)
 	}
 	return transport.RPCName(s)
 }
@@ -57,5 +66,8 @@ func openTelemetry(control *transport.Settings, base *logkit.Log) (*slog.Logger,
 	}
 	base.SetLevel(slog.LevelDebug)
 	control.Telemetry, control.SystemLevel = p, level
-	return slog.New(p.Handler(base.Logger.Handler())), nil
+	handler := base.Logger.Handler()
+	// Admin requests and loss reports only belong in the system log.
+	base.Logger = slog.New(p.SystemHandler(handler))
+	return slog.New(p.Handler(handler)), nil
 }
