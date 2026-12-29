@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -66,9 +67,18 @@ type Buffer struct {
 	size    int
 }
 
+var actions = map[string][]string{
+	"shim": {"shim.session.start", "shim.session.send", "shim.session.steer", "shim.session.respond", "shim.session.cancel", "shim.session.unload", "shim.session.history", "shim.session.fork", "shim.session.ready",
+		"shim.process.start", "shim.process.send", "shim.process.cancel", "shim.process.resize", "shim.process.kill",
+		"shim.harness.prepare", "shim.harness.start", "shim.harness.send", "shim.harness.steer", "shim.harness.respond", "shim.harness.cancel", "shim.harness.history", "shim.harness.wait"},
+	"provider": {"provider.rpc.call", "provider.rpc.start", "provider.rpc.stop", "provider.rpc.stream"},
+	"tool":     {"tool.rpc.call", "tool.rpc.mail", "tool.rpc.invoke"},
+	"cli":      {"cli.rpc.call", "cli.stream.subscribe"},
+}
+
 // New returns nil when disabled. A nil Buffer is safe to use.
 func New(service string, policy Policy) *Buffer {
-	if !policy.Tracing && !policy.Logs {
+	if !policy.Tracing && !policy.Logs || actions[service] == nil {
 		return nil
 	}
 	b := &Buffer{service: service, logs: policy.Logs}
@@ -84,13 +94,10 @@ func New(service string, policy Policy) *Buffer {
 
 // Begin accepts constant catalog names only. End receives the original operation error.
 func (b *Buffer) Begin(ctx context.Context, name string) (context.Context, func(error)) {
-	if b == nil {
+	if b == nil || !slices.Contains(actions[b.service], name) {
 		return ctx, func(error) {}
 	}
 	i := strings.LastIndexByte(name, '.')
-	if i <= 0 || len(name) > 128 {
-		return ctx, func(error) {}
-	}
 	start := time.Now()
 	r := record{Version: 1, Time: start.UTC(), Service: b.service, Component: name[:i]}
 	var span trace.Span
