@@ -11,7 +11,15 @@ func WithRequestObserver(ctx context.Context, fn func(context.Context, string) (
 	return context.WithValue(ctx, observerKey{}, requestObserver(fn))
 }
 
-// TryNotify drops a best-effort notification under pressure without disconnecting the caller.
+type bestEffortKey struct{}
+
+// WithBestEffort allows one pending notification for this method outside
+// the ordinary RPC slots. The authenticated receiver selects the method.
+func WithBestEffort(ctx context.Context, method string) context.Context {
+	return context.WithValue(ctx, bestEffortKey{}, method)
+}
+
+// TryNotify requires WithBestEffort on the sending peer. Backpressure drops the notification.
 func (p *Peer) TryNotify(ctx context.Context, method string, params any) error {
 	if len(p.send) > 0 {
 		return ErrBusy
@@ -23,5 +31,16 @@ func (p *Peer) TryNotify(ctx context.Context, method string, params any) error {
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	return p.tryEnqueue(q)
+	b, err := encode(q)
+	if err != nil {
+		return err
+	}
+	select {
+	case <-p.Done():
+		return p.ctx.Err()
+	case p.bestEffort <- b:
+		return nil
+	default:
+		return ErrBusy
+	}
 }

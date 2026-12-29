@@ -244,6 +244,9 @@ func (h *Host) server(s *Session, token string, peers chan<- connection, publish
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
+		if h.hooks.collecting() {
+			q = q.WithContext(rpckit.WithBestEffort(q.Context(), telemetryMethod))
+		}
 		peer, err := rpckit.Accept(w, q, registry)
 		if err != nil {
 			return

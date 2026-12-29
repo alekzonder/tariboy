@@ -6,9 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/daemon/transport"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
 	"github.com/alekzonder/tariboy/next/libs/logkit/telemetry"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 // Keep the export catalog closed even when a caller supplies a dynamic message.
@@ -45,7 +49,24 @@ func diagnosticName(s string) bool {
 	return transport.RPCName(s)
 }
 
-func openTelemetry(control *transport.Settings, base *logkit.Log, opts telemetry.Options) (*slog.Logger, error) {
+// Bind the provider only after Core has acquired the base and before Start.
+type deferredProvider struct{ trace.TracerProvider }
+
+func prepareTelemetry(opts *core.Options, signals telemetry.Options, control *transport.Settings) *deferredProvider {
+	provider := &deferredProvider{noop.NewTracerProvider()}
+	if signals.Tracing {
+		opts.TracerProvider = provider
+	}
+	opts.ProcessPolicy = observe.Policy(signals.Policy())
+	if opts.ProcessPolicy.Logs {
+		opts.Collect = func(data []byte, channel string) error {
+			return control.Telemetry.Ingest(data, channel)
+		}
+	}
+	return provider
+}
+
+func openTelemetry(control *transport.Settings, base *logkit.Log, opts telemetry.Options, provider *deferredProvider) (*slog.Logger, error) {
 	c := control.Config
 	if !c.Tracing.Enabled && !c.Telemetry.OTLP.Logs && !c.Logging.Console.Enabled && len(c.Logging.Components) == 0 {
 		return base.Logger, nil
@@ -61,6 +82,7 @@ func openTelemetry(control *transport.Settings, base *logkit.Log, opts telemetry
 	if err != nil {
 		return nil, err
 	}
+	provider.TracerProvider = p.Provider
 	base.SetLevel(slog.LevelDebug)
 	control.Telemetry, control.SystemLevel = p, level
 	handler := base.Logger.Handler()

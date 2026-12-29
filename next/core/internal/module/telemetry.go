@@ -24,7 +24,7 @@ func (h Hooks) outgoing(ctx context.Context) context.Context {
 	if h.ProcessPolicy.Tracing {
 		return rpckit.WithTraceparent(ctx, observe.Parent(ctx))
 	}
-	return ctx
+	return rpckit.WithTraceparent(ctx, "")
 }
 
 func (h Hooks) collecting() bool {

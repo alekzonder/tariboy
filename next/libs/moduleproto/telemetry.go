@@ -20,6 +20,7 @@ func providerObserver(ctx context.Context) (context.Context, *observe.Buffer) {
 	if b == nil {
 		return ctx, nil
 	}
+	ctx = rpckit.WithBestEffort(ctx, "core.telemetry")
 	return rpckit.WithRequestObserver(ctx, func(ctx context.Context, method string) (context.Context, func(error)) {
 		if method == "core.telemetry" {
 			return ctx, nil

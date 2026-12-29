@@ -41,7 +41,7 @@ type Subscription struct {
 	Names     []string
 	Current   func() bool
 	Available func(string) bool
-	Client    moduleproto.Client
+	Deliver   func(context.Context, moduleproto.Event) error
 }
 
 // Start registers the cursor before returning so the first event cannot be lost.
@@ -84,7 +84,7 @@ func (s Subscription) drain(ctx context.Context, batch []events.Event) error {
 		}
 		if e.Reset || slices.Contains(s.Names, e.Name) && (s.Available == nil || s.Available(e.Name)) {
 			event := moduleproto.Event{ID: strconv.FormatInt(e.ID, 10), Name: e.Name, Data: e.Data, Reset: e.Reset}
-			if err := moduleproto.Deliver(ctx, s.Client, event); err != nil {
+			if err := s.Deliver(ctx, event); err != nil {
 				return err
 			}
 			if !s.Current() {

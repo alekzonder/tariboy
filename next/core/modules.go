@@ -70,7 +70,7 @@ func (r *Runtime) moduleConnected(p *module.Session) {
 	if len(names) == 0 {
 		return
 	}
-	sub := service.Subscription{Bus: r.bus, Consumer: "module:" + p.Manifest.Name, Names: names, Client: moduleClient{p.Peer, r},
+	sub := service.Subscription{Bus: r.bus, Consumer: "module:" + p.Manifest.Name, Names: names, Deliver: func(ctx context.Context, e moduleproto.Event) error { return r.deliverModule(ctx, p.Peer, e) },
 		Current: func() bool { return r.Services.host.Ready(p.Manifest.Name) == p },
 		Available: func(event string) bool {
 			owner, _, _ := strings.Cut(event, ".")
