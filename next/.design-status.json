@@ -1,5 +1,5 @@
 {
-  "phase": "implementation",
+  "phase": "implementation_reviewed",
   "selectedConcept": "B",
   "conceptApproved": true,
   "designApproved": true,
@@ -8,7 +8,7 @@
   "approvedVersion": "0.2.0",
   "visualReviewCompleted": true,
   "qaCompleted": true,
-  "reviewScope": "Gate 2 · Inspector",
+  "reviewScope": "Inspector · production components",
   "baseRevision": "323059e4",
   "conceptVersion": "0.1.0"
 }
