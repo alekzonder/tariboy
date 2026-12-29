@@ -134,7 +134,7 @@ func readImages(dir string) []Image {
 	return out
 }
 
-// readSkills lists skills/<name>; without a skills/ directory it looks in the
+// readSkills lists skills below skills/; without a skills/ directory it looks in the
 // known places of other tools: the root, .agents/skills and .claude/skills.
 func readSkills(root string) []Skill {
 	if fi, err := os.Lstat(filepath.Join(root, "skills")); err == nil && fi.IsDir() {
@@ -148,6 +148,9 @@ func readSkills(root string) []Skill {
 		if fi, err := os.Lstat(filepath.Join(root, name)); err == nil && fi.IsDir() {
 			out = append(out, SkillRows(filepath.Join(root, name, "skills"))...)
 		}
+	}
+	if len(out) == 0 {
+		out = SkillScan{storeRoot: true}.Rows(root)
 	}
 	markDuplicates(out, root)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -174,25 +177,69 @@ func markDuplicates(rows []Skill, root string) {
 	}
 }
 
-// SkillRows reads a single native skills directory without Store fallbacks.
+// SkillRows reads grouped skills without Store fallbacks.
 func SkillRows(dir string) []Skill {
-	var out []Skill
-	dirs, err := readSubdirs(dir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return []Skill{{Err: "skills directory unavailable"}}
+	return SkillScan{}.Rows(dir)
+}
+
+type SkillScan struct {
+	InsideSkills bool            // Codex discovers skills inside other skills.
+	Manifest     map[string]bool // Sync only grants listed direct children.
+	storeRoot    bool
+}
+
+func (s SkillScan) skip(dir, name string, depth int) bool {
+	if strings.HasPrefix(name, ".") || name == "node_modules" || s.Manifest != nil && !s.Manifest[name] {
+		return true
 	}
-	names, more := capNames(dirs)
-	for _, name := range names {
-		row := Skill{Name: name, Dir: filepath.Join(dir, name)}
-		var fmName string
-		row.Description, fmName, row.Err = describe(row.Dir)
-		if row.Err == errNoSkill {
-			continue
+	if depth != 1 {
+		return false
+	}
+	if s.storeRoot && (name == "images" || name == "mcp" || name == "prompts") {
+		return true
+	}
+	// Account caches are exposed only via their selected manifest.
+	return name == "synced" && filepath.Base(filepath.Dir(dir)) == ".claude"
+}
+
+// Rows visits six levels, shallowest first, sharing one budget across groups.
+func (s SkillScan) Rows(dir string) []Skill {
+	var out []Skill
+	level := []string{dir}
+	remaining, more := maxRows, 0
+	for depth := 1; depth <= 6 && len(level) > 0; depth++ {
+		var next []string
+		for _, parent := range level {
+			dirs, err := readSubdirs(parent)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				out = append(out, Skill{Err: "skills directory unavailable"})
+				continue
+			}
+			for _, name := range dirs {
+				if s.skip(dir, name, depth) {
+					continue
+				}
+				if remaining == 0 {
+					more++
+					continue
+				}
+				remaining--
+				row := Skill{Name: name, Dir: filepath.Join(parent, name)}
+				var fmName string
+				row.Description, fmName, row.Err = describe(row.Dir)
+				if depth < 6 && s.Manifest == nil && (row.Err == errNoSkill || s.InsideSkills) {
+					next = append(next, row.Dir)
+				}
+				if row.Err == errNoSkill {
+					continue
+				}
+				if row.Err == "" && fmName != name {
+					row.Err = fmt.Sprintf("frontmatter name %q does not match directory %q", fmName, name)
+				}
+				out = append(out, row)
+			}
 		}
-		if row.Err == "" && fmName != name {
-			row.Err = fmt.Sprintf("frontmatter name %q does not match directory %q", fmName, name)
-		}
-		out = append(out, row)
+		level = next
 	}
 	if more > 0 {
 		out = append(out, Skill{Err: moreText(more)})

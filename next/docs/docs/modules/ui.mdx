@@ -158,6 +158,21 @@ check its path, revision, contents and available actions.
   reads installed files without running plugins.
   Opening Library from a personal thread uses its directory. Choosing another
   directory here changes discovery only.
+- Library searches up to six directory levels below each skill root.
+  For example, `skills/review/SKILL.md` is level one. Codex also finds
+  skills inside another skill. Other scans stop at the first `SKILL.md`.
+  Hidden directories, symbolic links and `node_modules` are skipped.
+  A scan checks up to 1,000 directories, starting with the shallowest.
+  A registered source without a standard skill layout can group skills
+  directly under its root, for example `team/tools/review/SKILL.md`.
+- **Codex System** lists installed skills under `$CODEX_HOME/skills/.system`
+  (normally `~/.codex/skills/.system`). Codex may hide individual skills
+  in a particular session. Library reads the files without starting Codex.
+- **OpenCode Remote Skills** lists cached downloads for HTTP(S) catalogs
+  configured in the OpenCode user settings (`skills` or `skills.urls`).
+  OpenCode manages the cache under `$XDG_CACHE_HOME/opencode/skills`
+  (normally `~/.cache/opencode/skills`). Library makes no network requests.
+  Both this source and Codex System are read-only.
 - **Claude.ai Sync** shows the local skills downloaded by Claude Code
   under `~/.claude/skills/synced/`. OpenCode reads these nested skills.
   Search for `$s/deep-research` in an OpenCode thread. Library uses the
