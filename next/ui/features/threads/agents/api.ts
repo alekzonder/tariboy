@@ -84,3 +84,9 @@ export const agentReset = {
   bind: (client: RpcClient) =>
     createCoreClient(client).core.agent.session.reset,
 };
+
+export const threadFork = {
+  method: "core.thread.fork",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.thread.fork,
+};

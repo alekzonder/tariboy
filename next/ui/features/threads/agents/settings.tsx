@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Settings2 } from "lucide-react";
+
 import {
   Button,
   Checkbox,
   Choice,
   Disclosure,
   Field,
-  IconButton,
   NumberInput,
   Panel,
   Select,
@@ -33,7 +32,7 @@ import type {
 import { SessionChoices } from "../session";
 import { ActionError } from "../permissions";
 import { agentCreate, agentUpdate, imageInspect, imageList } from "./api";
-import { grantsChanged, type AgentRow } from "./activity";
+import { grantsChanged } from "./activity";
 
 type Props = {
   serverId: string;
@@ -41,27 +40,6 @@ type Props = {
   imageRef?: string;
   close: () => void;
 };
-
-export function EditAgentButton({ row }: { row: AgentRow }) {
-  const [visible, show] = useState(false);
-  return (
-    <>
-      <IconButton
-        icon={Settings2}
-        label="Agent settings"
-        disabled={row.stale}
-        onClick={() => show(true)}
-      />
-      {visible && !row.stale && (
-        <AgentSettings
-          serverId={row.serverId}
-          initial={row.value.agent}
-          close={() => show(false)}
-        />
-      )}
-    </>
-  );
-}
 
 export function AgentSettings({ serverId, initial, imageRef, close }: Props) {
   const [selected, select] = useState(serverId);

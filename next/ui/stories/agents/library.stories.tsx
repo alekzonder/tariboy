@@ -314,6 +314,21 @@ function preview(offline: boolean) {
         ...client,
         async watch<T>(...args: Parameters<typeof client.watch<T>>) {
           const [method, , next] = args;
+          if (
+            method === "core.thread.get" &&
+            (args[1] as { id: string }).id === agent.current_thread_id
+          ) {
+            next({
+              id: agent.current_thread_id,
+              title: "Prepare release notes",
+              agent: agent.name,
+              harness: agent.harness,
+              cwd: agent.cwd,
+              status: "completed",
+              iteration_id: latest.id,
+            } as T);
+            return async () => {};
+          }
           if (id === "A" && method === "core.agent.activity") {
             next(activity as T);
             return async () => {};

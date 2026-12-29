@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { daemon } from "./daemons";
 
-test("Agents open the latest iteration after reviewing history and a personal thread", async ({
+test("Agents open the latest thread after reviewing history and a personal thread", async ({
   page,
 }) => {
   const origin = process.env.THREADS_ORIGIN!;
@@ -74,16 +74,18 @@ test("Agents open the latest iteration after reviewing history and a personal th
     await page.getByLabel("Filter model").fill("review");
     await page.keyboard.press("Enter");
     await button("Create agent").click();
-    await expect(button("No iterations")).toBeVisible();
+    await expect(button("Threads: New thread")).toBeVisible();
 
     async function run(prompt: string) {
       await page.getByRole("textbox", { name: "Message" }).fill(prompt);
-      await button("Run now").click();
+      await button("Send").click();
       await expect(button("Allow once")).toHaveCount(2);
       await button("Allow once").first().click();
       await expect(button("Deny once")).toHaveCount(1);
       await button("Deny once").click();
-      await expect(button("Run now")).toBeEnabled({ timeout: 10000 });
+      await expect(page.locator(".agent-bar .agent-state")).toHaveText("Idle", {
+        timeout: 12000,
+      });
 
       await expect(
         page.getByRole("region", { name: "Conversation" }),
@@ -91,23 +93,42 @@ test("Agents open the latest iteration after reviewing history and a personal th
       await expect(page.getByText("Generating")).toHaveCount(0);
       const [latest] = (await server.iteration.list({ name }))!;
       expect(latest.status).toBe("completed");
-      await expect(button("Iteration #" + latest.id)).toBeVisible();
-      return latest.id;
+      const thread = await server.thread.get({ id: latest.thread_id! });
+      const title =
+        thread.native_title ||
+        "Thread " + thread.id.replace(/^thread_/, "").slice(0, 8);
+      await expect(button("Threads: " + title)).toBeVisible();
+      return { title, run: latest.id };
     }
 
     const first = await run("Review the tests");
     expect(dropped).toBe(true);
     simulateLoss = false;
     const latest = await run("Review the docs");
-    expect(latest).not.toBe(first);
-    await button("Iteration #" + latest).click();
-    await page.getByText("#" + first, { exact: true }).click();
-    await expect(button("Iteration #" + first)).toBeVisible();
-    await expect(
-      page.getByRole("region", { name: "Conversation" }),
-    ).toContainText("History scope · iteration");
-    await expect(button("Return to latest iteration")).toBeVisible();
-    await expect(button("Run now")).toHaveCount(0);
+    expect(latest.run).not.toBe(first.run);
+    await button("Threads: " + latest.title).click();
+    await page
+      .getByRole("dialog")
+      .getByText(first.title, { exact: true })
+      .click();
+    await expect(button("Threads: " + first.title)).toBeVisible();
+    await expect(button("View latest thread")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveCount(0);
+    await button("Actions").click();
+    await button("Run history").click();
+    await page
+      .getByText(
+        "#" + latest.run.replace(/^iter_/, "").slice(0, 8) + " · manual",
+        { exact: true },
+      )
+      .click();
+    await button("Open thread").click();
+    await expect(button("Threads: " + latest.title)).toBeVisible();
+    await button("Threads: " + latest.title).click();
+    await page
+      .getByRole("dialog")
+      .getByText(first.title, { exact: true })
+      .click();
     const threads = page.getByRole("navigation", { name: "Recent threads" });
     await expect(threads.getByRole("link")).toHaveCount(1);
     await threads.getByRole("link", { name: /Personal notes/ }).click();
@@ -115,8 +136,8 @@ test("Agents open the latest iteration after reviewing history and a personal th
       page.getByRole("heading", { name: "Personal notes" }),
     ).toBeVisible();
     await agents.getByRole("link", { name: /reviewer/ }).click();
-    await expect(button("Iteration #" + latest)).toBeVisible();
-    await expect(button("Run now")).toBeEnabled();
+    await expect(button("Threads: " + latest.title)).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Message" })).toBeEnabled();
   } finally {
     await server.stop();
   }

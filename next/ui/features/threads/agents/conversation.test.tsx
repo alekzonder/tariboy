@@ -72,6 +72,7 @@ const permission = {
 };
 const thread: CoreThreadGetResult = {
   id: "same",
+  title: "Latest",
   run_id: "42",
   request_id: "current",
   agent: agent.name,
@@ -106,8 +107,27 @@ function setup(value: AgentRow["value"] = { agent }) {
             scope: state.scope,
             events: [{ ...event, Text: "reply " + params.id }, permission],
           };
+        case "core.thread.list":
+          return [
+            state.thread,
+            {
+              ...thread,
+              id: "older",
+              title: "Earlier work",
+              run_id: undefined,
+              request_id: undefined,
+            },
+          ];
         case "core.thread.get":
-          return state.thread;
+          return params.id === "older"
+            ? {
+                ...thread,
+                id: "older",
+                title: "Earlier work",
+                run_id: undefined,
+                request_id: undefined,
+              }
+            : state.thread;
         case "core.harness.inspect":
           return { Steering: "supported" };
         default:
@@ -115,7 +135,21 @@ function setup(value: AgentRow["value"] = { agent }) {
       }
     },
   );
-  const state = { profileId: "p1", thread, fresh: thread, scope: "iteration" };
+  const idle = {
+    ...thread,
+    id: value.latest?.thread_id ?? value.agent.current_thread_id ?? thread.id,
+    status: "completed",
+    run_id: undefined,
+    request_id: undefined,
+  };
+  const state = {
+    profileId: "p1",
+    thread: (value.latest?.status === "running"
+      ? thread
+      : idle) as CoreThreadGetResult,
+    fresh: thread,
+    scope: "iteration",
+  };
   const rpc = {
     watchThread: vi.fn(async () => async () => {}),
     call: vi.fn(
@@ -198,34 +232,53 @@ function draft(text: string) {
     target: { value: text },
   });
 }
-test("history stays on the inspected wake", async () => {
+test("opens the last thread and keeps a previous conversation selected until return", async () => {
   const app = setup({ agent, latest: iteration("42") });
-  click(/Iteration #42/);
-  click("Older iterations");
-  click(/#41/);
-  expect(screen.getByText("reply 41")).toBeTruthy();
-  expect(screen.getByText(/History scope · iteration/)).toBeTruthy();
-  expect(screen.queryByText("Allow once")).toBeNull();
+  await screen.findByText("live conversation");
+  click(/Threads: Latest/);
+  click(/Earlier work/);
+  expect(screen.getByText("Previous thread")).toBeTruthy();
   app.row.value = { agent, latest: iteration("43") };
   app.update();
-  const selected = screen
-    .getByRole("button", { name: /Iteration #/ })
-    .textContent?.split("#")
-    .at(-1);
-  expect(selected).toBe("41");
-  expect(screen.queryByLabelText("Message")).toBeNull();
-  expect(screen.getByText("reply 41")).toBeTruthy();
-  app.reopen();
   expect(
-    await screen.findByRole("button", { name: /Iteration #43/ }),
+    screen.getByRole("button", { name: /Threads: Earlier work/ }),
   ).toBeTruthy();
+  expect(screen.queryByLabelText("Message")).toBeNull();
+  click("View latest thread");
+  expect(screen.getByRole("button", { name: /Threads: Latest/ })).toBeTruthy();
+  expect(app.writes).not.toHaveBeenCalled();
+});
+test("first task has the shared composer without loading a nonexistent thread", () => {
+  const app = setup();
+  expect(screen.getByPlaceholderText("Send your first message")).toBeTruthy();
+  expect(app.rpc.watchThread).not.toHaveBeenCalled();
+  click("Run with saved instructions");
+  expect(app.writes).toHaveBeenCalledWith("core.iteration.start", {
+    name: agent.name,
+    prompt: "",
+  });
+});
+test("continue from here forks the selected thread without starting a second run", async () => {
+  const app = setup({ agent, latest: iteration("42") });
+  click(/Threads: Latest/);
+  click(/Earlier work/);
+  click("Continue from here");
+  draft("fix this");
+  click("Send");
+  await waitFor(() =>
+    expect(app.writes).toHaveBeenCalledWith("core.thread.fork", {
+      id: "older",
+      prompt: "fix this",
+    }),
+  );
+  expect(app.start).not.toHaveBeenCalled();
 });
 test("lost start is never replayed", async () => {
   const { start, update } = setup();
   start.mockRejectedValueOnce(Error("Connection closed"));
   draft("check release");
-  click("Run now");
-  await screen.findByRole("dialog", { name: "History" });
+  click("Send");
+  await screen.findByRole("dialog", { name: "Run history" });
   update();
   expect(start).toHaveBeenCalledTimes(1);
   expect(start).toHaveBeenCalledWith({
@@ -241,7 +294,7 @@ test("isolates drafts and targets the saved persistent thread", async () => {
   app.update();
   expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("");
   draft("public");
-  click("Run now");
+  click("Send");
   await waitFor(() =>
     expect(app.start).toHaveBeenCalledWith({
       name: "developer",
@@ -268,7 +321,7 @@ test("reset keeps the previous thread draft out of the next start", async () => 
   app.row.value = { agent, latest };
   app.update();
   expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("");
-  click("Run now");
+  fireEvent.click(screen.getByText("Run with saved instructions"));
   await waitFor(() =>
     expect(app.start).toHaveBeenCalledWith({ name: "developer", prompt: "" }),
   );
@@ -280,11 +333,18 @@ test("steering uses the live draft and a failed fork restores the bound draft", 
     latest: { ...iteration("41"), thread_id: "bound" },
   });
   draft("next run");
+  app.state.thread = thread;
   app.row.value = { ...running, agent: bound };
   app.update();
   await screen.findByText("live conversation");
   expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("");
   draft("steer");
+  app.state.thread = {
+    ...thread,
+    status: "failed",
+    run_id: undefined,
+    request_id: undefined,
+  };
   app.row.value = {
     agent: bound,
     latest: { ...iteration("42"), status: "failed" },
@@ -323,17 +383,22 @@ test("steering uses the live identifiers and cancellation targets only this iter
       text: "continue",
     }),
   );
-  click("Cancel iteration");
+  click("Cancel turn");
   expect(app.writes).toHaveBeenCalledWith("core.iteration.cancel", {
     id: "42",
   });
 });
 
-test.each(["Reset session", "Auto on"])(
+test.each(["Reset session", /Automatic runs:/])(
   "dismisses the %s confirmation on a new target",
   (button) => {
     const app = setup({
-      agent: { ...agent, current_thread_id: "old", running: true },
+      agent: {
+        ...agent,
+        current_thread_id: "old",
+        running: true,
+        reset_required: true,
+      },
       latest: iteration("42"),
     });
     click(button);
@@ -349,7 +414,7 @@ test("a delayed start preserves the new draft", async () => {
   const late = Promise.withResolvers<ReturnType<typeof iteration>>();
   app.start.mockReturnValueOnce(late.promise);
   draft("launch");
-  click("Run now");
+  click("Send");
   await waitFor(() => expect(app.start).toHaveBeenCalledTimes(1));
   app.row.value = { agent, latest: iteration("43") };
   app.update();
@@ -399,7 +464,7 @@ test("an unconfirmed permission is never replayed", async () => {
   await screen.findByText("live conversation");
   app.writes.mockRejectedValueOnce(Error("Connection closed"));
   click(/Allow once/);
-  await screen.findByRole("dialog", { name: "History" });
+  await screen.findByRole("dialog", { name: "Run history" });
   app.update();
   expect(app.writes).toHaveBeenCalledTimes(1);
   expect(app.writes).toHaveBeenCalledWith("core.iteration.respond", {
@@ -408,17 +473,17 @@ test("an unconfirmed permission is never replayed", async () => {
     choice: "yes",
   });
 });
-test("session-wide history cannot substitute another persistent turn", () => {
+test("viewing run logs leaves the full thread in place", async () => {
   const app = setup({ agent, latest: iteration("42") });
-  app.state.scope = "session";
-  click(/Iteration #42/);
-  click("Older iterations");
-  click(/#41/);
-  expect(screen.getByText("History scope · session")).toBeTruthy();
-  expect(screen.getByText("log 41")).toBeTruthy();
-  expect(screen.queryByText("reply 41")).toBeNull();
-  click("Return to latest iteration");
-  expect(screen.getByText("reply 42")).toBeTruthy();
+  await screen.findByText("live conversation");
+  fireEvent.click(screen.getByText("Run history"));
+  click(/#42/);
+  fireEvent.click(within(screen.getByRole("dialog")).getByText("View logs"));
+  expect(screen.getByText("log 42")).toBeTruthy();
+  expect(screen.getByText("live conversation")).toBeTruthy();
+  expect(
+    app.reads.mock.calls.some(([m]) => m === "core.iteration.history"),
+  ).toBe(false);
 });
 test("Claude can approve but cannot steer", async () => {
   const app = setup(running);
@@ -447,7 +512,7 @@ test("live OpenCode output never waits for exclusive history while the turn open
 });
 test("automatic runs use agent operations and stop warns about the active iteration", async () => {
   const app = setup();
-  click("Manual");
+  click(/Automatic runs:/);
   click("Enable automatic runs");
   await waitFor(() =>
     expect(app.writes).toHaveBeenCalledWith("core.agent.start", {
@@ -456,7 +521,7 @@ test("automatic runs use agent operations and stop warns about the active iterat
   );
   app.row.value = { ...running, agent: { ...agent, running: true } };
   app.update();
-  click("Auto on");
+  click(/Automatic runs:/);
   click("Cancel iteration and disable automatic runs");
   await waitFor(() =>
     expect(app.writes).toHaveBeenCalledWith("core.agent.stop", {
@@ -489,12 +554,16 @@ test("an incompatible saved session blocks persistent runs only", () => {
   const app = setup({ agent: { ...agent, saved_session } });
   expect(screen.getByText("Reset")).toBeTruthy();
   expect(screen.getByText(/Restore the saved settings/)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Run with saved instructions" }),
+  ).toBeNull();
   app.row.value = {
     agent: { ...agent, saved_session, session_policy: "fresh" },
   };
   app.update();
   expect(
-    screen.getByRole<HTMLButtonElement>("button", { name: "Run now" }).disabled,
+    screen.getByRole<HTMLButtonElement>("button", {
+      name: "Run with saved instructions",
+    }).disabled,
   ).toBe(false);
 });

@@ -168,7 +168,20 @@ function setup(mode = "editor", sample?: React.ReactNode) {
           return {};
       }
     },
-    useWatches: () => [{ data: thread }],
+    useWatches: (
+      { method }: { method: string },
+      params: { id: string },
+      ids: string[],
+    ) =>
+      ids.map((id) => ({
+        data: !id
+          ? undefined
+          : method === "core.iteration.get"
+            ? activity.latest
+            : mode === "fresh" || mode === "agent"
+              ? { ...thread, id: params.id, agent: "developer" }
+              : thread,
+      })),
     useMutation: ({ method }: { method: string }) => ({
       mutate: async (p: unknown) => {
         if (method === "library.prompt.show") return show();
@@ -434,7 +447,7 @@ test.each(["launch", "agent"])(
     await waitFor(() => expect(input().disabled).toBe(false));
     type("use $ch");
     key("Enter");
-    click(mode === "agent" ? "Run now" : "Start thread and send");
+    click(mode === "agent" ? "Send" : "Start thread and send");
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -558,7 +571,7 @@ test("Fresh uses only the pinned image and the requested additions for one manua
   expect(button(/included.*Included/).disabled).toBe(true);
   click(/check.*Team.*Add/);
   click("Close");
-  click("Run now");
+  click("Run with saved instructions");
   await waitFor(() => expect(send).toHaveBeenCalled());
   expect(send).toHaveBeenCalledWith({
     name: "developer",
@@ -709,7 +722,7 @@ test("Fresh keeps a manual draft across an automatic run and guards the pinned i
   activity.latest = { ...activity.latest, status: "completed" };
   update();
   expect(input().value).toBe("Use $included $check ");
-  click("Run now");
+  click("Send");
   await waitFor(() => expect(send).toHaveBeenCalled());
   expect(send).toHaveBeenCalledWith({
     name: "developer",
@@ -733,7 +746,7 @@ test("persistent manual starts assert cached connected mentions", () => {
   update();
   type("Use $ch");
   key("Enter");
-  click("Run now");
+  click("Send");
   expect(send).toHaveBeenCalledWith({
     name: "developer",
     prompt: "Use $check",

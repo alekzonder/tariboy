@@ -255,24 +255,29 @@ export function Picker({
 
 export function ThreadPagination({
   disabled,
+  label = "Thread pages",
+  more,
   page,
   count,
   change,
 }: {
   page: number;
+  label?: string;
+  more?: boolean;
   disabled?: boolean;
   count: number;
   change: (step: -1 | 1) => void;
 }) {
   if (count <= 1) return null;
   return (
-    <div className="thread-pages" role="group" aria-label="Thread pages">
+    <div className="thread-pages" role="group" aria-label={label}>
       <Button disabled={disabled || page === 0} onClick={() => change(-1)}>
         <ChevronLeft aria-hidden />
         Newer
       </Button>
       <span aria-live="polite" aria-atomic="true">
         {page + 1} / {count}
+        {more && "+"}
       </span>
       <Button
         disabled={disabled || page + 1 >= count}

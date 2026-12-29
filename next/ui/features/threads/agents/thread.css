@@ -1,0 +1,154 @@
+.tariboy .studio .agent-thread {
+  .env-lock:empty {
+    display: none;
+  }
+  .agent-bar {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 8px 18px;
+    min-height: 48px;
+    .plain {
+      min-height: 32px;
+    }
+  }
+  .thread-switch {
+    min-width: 0;
+    font-size: 14px;
+    strong {
+      font-weight: 540;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+  }
+  .agent-bar svg,
+  .agent-state,
+  .auto-rule,
+  .agent-bar .icon {
+    flex-shrink: 0;
+  }
+  .agent-state {
+    margin-inline: 5px;
+    font-size: 12px;
+  }
+  .auto-rule {
+    margin-left: auto;
+    color: var(--tb-color-muted);
+  }
+  .actions-menu {
+    inset: 103px 14px auto auto;
+  }
+  .run-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+    button {
+      min-height: 34px;
+    }
+    .outlined {
+      margin-left: auto;
+    }
+  }
+  .thread-switch:disabled {
+    color: var(--tb-color-muted);
+    opacity: 1;
+  }
+  .agent-chat {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+    .conversation {
+      display: contents;
+    }
+    .compose {
+      order: 2;
+    }
+  }
+  .destination,
+  .failure-log {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 13px;
+    width: min(var(--tb-conversation), calc(100% - 48px));
+    margin: 0 auto 8px;
+    color: var(--tb-color-muted);
+  }
+  .failure-log {
+    width: fit-content;
+  }
+  .studio-start {
+    overflow: auto;
+    min-height: 0;
+    flex: 1;
+  }
+  .studio-center {
+    .conversation {
+      height: auto;
+    }
+    .feed-shell {
+      display: none;
+    }
+    .saved-task {
+      margin: 14px auto;
+      color: var(--tb-color-secondary);
+    }
+  }
+}
+@container (max-width:620px) {
+  .tariboy .studio .agent-thread {
+    .agent-bar {
+      gap: 2px;
+      padding: 6px;
+      min-height: 44px;
+    }
+    .run-links button {
+      flex: 1 0 auto;
+    }
+    .agent-state {
+      margin-inline: 2px;
+      font-size: 11px;
+    }
+    .auto-rule span,
+    .agent-option span,
+    .thread-switch svg:first-child {
+      display: none;
+    }
+    .thread-switch,
+    .auto-rule,
+    .agent-option {
+      padding: 6px;
+    }
+    .destination {
+      width: calc(100% - 24px);
+      font-size: 12px;
+    }
+    .actions-menu {
+      top: 103px;
+    }
+  }
+}
+.tariboy .studio .agent-thread-pages {
+  .agent-history {
+    overflow-y: auto;
+    max-height: calc(100dvh - 200px);
+    overscroll-behavior: contain;
+    @media (max-width: 360px) {
+      .item {
+        padding: 6px 8px;
+      }
+    }
+  }
+  .agent-history:has(+ .thread-pages) {
+    height: 408px;
+  }
+  .thread-pages {
+    border-top: 1px solid var(--tb-color-frame);
+    padding-top: 8px;
+    margin: 8px 0 0;
+  }
+}
