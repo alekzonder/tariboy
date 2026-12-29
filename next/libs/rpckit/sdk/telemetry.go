@@ -18,12 +18,13 @@ import (
 
 // Telemetry belongs to one authenticated operator and daemon generation.
 type Telemetry struct {
-	client  http.Client
-	url     string
-	header  http.Header
-	buffer  *observe.Buffer
-	tracing bool
-	retired atomic.Bool
+	client    http.Client
+	url       string
+	header    http.Header
+	buffer    *observe.Buffer
+	tracing   bool
+	retired   atomic.Bool
+	uploading atomic.Bool
 }
 
 var instancePattern = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
@@ -88,6 +89,11 @@ func DiscoverTelemetry(ctx context.Context, cl *rpckit.HTTPClient) *Telemetry {
 
 // Begin returns a per-call parent and completion hook. A nil receiver is off.
 func (t *Telemetry) Begin(ctx context.Context, method string) (context.Context, func(error)) {
+	return t.begin(ctx, method, nil)
+}
+
+func (t *Telemetry) begin(ctx context.Context, method string, background context.Context) (context.Context, func(error)) {
+	ctx = rpckit.WithTraceparent(ctx, "")
 	if t == nil || t.retired.Load() {
 		return ctx, func(error) {}
 	}
@@ -103,8 +109,17 @@ func (t *Telemetry) Begin(ctx context.Context, method string) (context.Context, 
 	return ctx, func(err error) {
 		end(err)
 		data := t.buffer.Drain()
-		if data != nil && !t.retired.Load() && budget(ctx) {
+		if data == nil || t.retired.Load() || !budget(ctx) {
+			return
+		}
+		if background == nil {
 			t.submit(ctx, data)
+		} else if t.uploading.CompareAndSwap(false, true) {
+			// Subscription setup holds the account gate and outlives this call.
+			go func() {
+				defer t.uploading.Store(false)
+				t.submit(background, data)
+			}()
 		}
 	}
 }

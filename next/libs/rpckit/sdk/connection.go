@@ -280,19 +280,25 @@ func (s *account) caller(ctx context.Context, method string) (Caller, error) {
 }
 
 // Call checks the method and rpckit.WithAPIVersion requirement before dispatch.
-func (c *Connection) Call(ctx context.Context, method string, params, result any) error {
+func (c *Connection) Call(ctx context.Context, method string, params, result any) (err error) {
 	s, err := c.current()
 	if err != nil {
 		return err
 	}
+	ctx, cancel := s.deadline(ctx)
+	defer cancel()
+	var end func(error)
 	select {
 	case c.pending <- struct{}{}:
-		defer func() { <-c.pending }()
+		defer func() {
+			<-c.pending
+			if end != nil && s.ctx.Err() == nil {
+				end(err)
+			}
+		}()
 	default:
 		return rpckit.ErrBusy
 	}
-	ctx, cancel := s.deadline(ctx)
-	defer cancel()
 	caller, err := s.caller(ctx, method)
 	if err != nil {
 		return err
@@ -300,9 +306,8 @@ func (c *Connection) Call(ctx context.Context, method string, params, result any
 	if s.ctx.Err() != nil {
 		return net.ErrClosed
 	}
-	ctx, end := s.signals.Load().Begin(ctx, method)
+	ctx, end = s.signals.Load().Begin(ctx, method)
 	err = caller.Call(ctx, method, params, result)
-	end(err)
 	if e, ok := errors.AsType[*rpckit.Error](err); ok && (e.Code == rpckit.IncompatibleAPI || e.Code == -32601 || e.Code == -32003) {
 		s.catalog.Store(nil)
 		if e.Code == rpckit.IncompatibleAPI {

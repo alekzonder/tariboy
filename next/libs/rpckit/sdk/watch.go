@@ -203,7 +203,7 @@ func (s *account) activate(ctx context.Context, w *watch) (err error) {
 	if err != nil {
 		return err
 	}
-	ctx, end := s.signals.Load().Begin(ctx, method)
+	ctx, end := s.signals.Load().begin(ctx, method, s.ctx)
 	defer func() { end(err) }()
 	var ok bool
 	if err := peer.Call(ctx, method, params, &ok); err != nil {

@@ -99,7 +99,8 @@ Set `sdk.Options.Telemetry` to true to follow the selected operator
 server's policy at discovery, refresh and reconnect. Admin connections
 skip collection. Each RPC and subscription setup gets its own parent
 when tracing is enabled. Look for `operator.cli` in the daemon's files.
-The client makes one best-effort upload at completion. Discovery and
+The client tries one upload at completion. Subscription uploads run in
+the background, dropping overlapping batches. Policy lookup and
 upload each allow 150 ms and skip requests with a second or less left.
 A refused batch (401, 403, 404 or 409) stops collection until rediscovery.
 The original RPC result is independent of diagnostic delivery.
