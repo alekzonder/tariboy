@@ -74,9 +74,14 @@ func safeAttr(key string, v any) bool {
 		default:
 			return strings.HasPrefix(s, "iter_")
 		}
-	case "iteration_status":
+	case "reason":
 		switch v {
-		case "completed", "failed", "canceled", "lost", "timeout", "running":
+		case "session_lost", "invalid", "unsupported", "closed", "not_found", "internal":
+			return true
+		}
+	case "thread_status", "iteration_status":
+		switch v {
+		case "completed", "failed", "canceled", "lost", "timeout", "running", "unloaded", "interrupted":
 			return true
 		}
 	case "outcome", "trigger", "mode", "transport":

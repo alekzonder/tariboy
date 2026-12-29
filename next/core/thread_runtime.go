@@ -343,6 +343,7 @@ func (s *Threads) finish(ctx context.Context, t *Thread) (err error) {
 }
 
 func (s *Threads) releaseThread(ctx context.Context, t *Thread) error {
+	s.r.annotate(ctx, attribute.String("thread_status", t.Status))
 	run := t.RunID
 	var started string
 	if s.processStarted(*t) {

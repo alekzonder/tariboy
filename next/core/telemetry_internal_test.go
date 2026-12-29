@@ -1,8 +1,12 @@
 package core
 
 import (
+	"database/sql"
+	"fmt"
 	"testing"
 	"time"
+
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -25,5 +29,13 @@ func TestDeferredIterationSpan(t *testing.T) {
 	s := rec.Ended()[0]
 	if !s.StartTime().Equal(start) || len(s.Events()) != 1 || s.Events()[0].Name != "delivery.accepted" || len(s.Attributes()) != 2 {
 		t.Fatalf("%v %v %v", s.StartTime(), s.Events(), s.Attributes())
+	}
+}
+
+func TestDiagnosticReasons(t *testing.T) {
+	for err, want := range map[error]string{harnesskit.ErrSessionLost: "session_lost", harnesskit.ErrInvalid: "invalid", harnesskit.ErrUnsupported: "unsupported", sql.ErrNoRows: "not_found"} {
+		if got := diagnosticReason(fmt.Errorf("private-marker: %w", err)); got != want {
+			t.Fatal(got)
+		}
 	}
 }

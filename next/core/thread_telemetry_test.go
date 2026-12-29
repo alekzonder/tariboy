@@ -82,6 +82,9 @@ func TestThreadTelemetry(t *testing.T) {
 			t.Fatal("private text leaked")
 		}
 		counts[span.Name()]++
+		if span.Name() == "core.thread.finish" && !strings.Contains(fmt.Sprint(span.Attributes()), "thread_status") {
+			t.Fatal(span.Attributes())
+		}
 		if span.Name() == "core.thread.send" {
 			sends = append(sends, span)
 		}

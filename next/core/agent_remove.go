@@ -21,7 +21,7 @@ func (s *Agents) Remove(ctx context.Context, name string) (err error) {
 	if !agent.Valid(name) {
 		return errors.New("invalid agent name")
 	}
-	a, err := s.Get(ctx, name)
+	a, err := s.getForChange(ctx, name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s.finishPendingRemoval(ctx, name, sql.ErrNoRows)
 	}

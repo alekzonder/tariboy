@@ -82,7 +82,7 @@ func (s *Agents) validate(ctx context.Context, c *AgentConfig, checkPermission b
 func (s *Agents) configure(ctx context.Context, c AgentConfig, create bool) (Agent, error) {
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
-	a, err := s.Get(ctx, c.Name)
+	a, err := s.getForChange(ctx, c.Name)
 	if create {
 		if err == nil {
 			return Agent{}, errors.New("agent already exists")
@@ -139,7 +139,11 @@ func (s *Agents) saveConfig(ctx context.Context, a Agent, c AgentConfig, create 
 		a.Config = c
 	}
 	if create {
-		return a, s.change(ctx, "created", a, agent.Insert)
+		err := s.change(ctx, "created", a, agent.Insert)
+		if err == nil {
+			s.annotateInstance(ctx, a.Name)
+		}
+		return a, err
 	}
 	return s.saveUpdate(ctx, previous, a)
 }
@@ -198,7 +202,7 @@ func (s *Agents) Assign(ctx context.Context, name, ref string) (_ Agent, err err
 	defer func() { end(err) }()
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
-	a, err := s.Get(ctx, name)
+	a, err := s.getForChange(ctx, name)
 	if err != nil {
 		return Agent{}, err
 	}
@@ -281,7 +285,7 @@ func (s *Agents) Start(ctx context.Context, name string) (err error) {
 	defer func() { end(err) }()
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
-	a, err := s.Get(ctx, name)
+	a, err := s.getForChange(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -300,7 +304,7 @@ func (s *Agents) Stop(ctx context.Context, name string) (err error) {
 	defer func() { end(err) }()
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
-	a, err := s.Get(ctx, name)
+	a, err := s.getForChange(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -330,7 +334,7 @@ func (s *Agents) ResetSession(ctx context.Context, name string) (err error) {
 	defer func() { end(err) }()
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
-	a, err := s.Get(ctx, name)
+	a, err := s.getForChange(ctx, name)
 	if err != nil {
 		return err
 	}

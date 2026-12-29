@@ -261,3 +261,9 @@ func TestAgentRunID(t *testing.T) {
 		t.Fatal("agent run ID must correlate as an iteration")
 	}
 }
+
+func TestDiagnosticEnums(t *testing.T) {
+	if !safeAttr("reason", "session_lost") || !safeAttr("thread_status", "interrupted") || safeAttr("reason", "private") {
+		t.Fatal("diagnostic attributes")
+	}
+}

@@ -36,7 +36,7 @@ func (s *Agents) Patch(ctx context.Context, p AgentPatch) (updated Agent, err er
 	defer func() { end(err) }()
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
-	a, err := s.Get(ctx, p.Name)
+	a, err := s.getForChange(ctx, p.Name)
 	if err != nil {
 		return Agent{}, err
 	}
