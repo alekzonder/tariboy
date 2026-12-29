@@ -95,6 +95,16 @@ measure setup. Follow the subscription links in the daemon spans
 `rpc.stream.finish` for delivery and counts. Each profile buffers up to 64 records, sends after 150 ms
 and discards pending diagnostics at disconnect. Failed uploads are not retried.
 
+For `tariboy` commands and the built-in TUI, look for `operator.cli`.
+Follow `cli.rpc.call` to `rpc.core.iteration.start` or `rpc.core.thread.send`
+and then the matching Core span. A `cli.stream.subscribe` span measures
+subscription setup. A raw command checks the selected server's policy
+once per invocation. A workspace checks on SDK discovery and reconnect.
+Policy checks and uploads each allow 150 ms. Canceled calls and those
+with one second or less remaining can lack client records. Local file
+commands, admin and recovery endpoints do not collect client spans.
+JSON output, terminal data and verbose command output stay separate.
+
 In the base directory, look for a thread, run, iteration or agent instance.
 Copy a trace ID from the relevant operation. These commands include rotated
 files and skip incomplete lines after a crash.

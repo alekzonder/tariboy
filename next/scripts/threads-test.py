@@ -18,10 +18,40 @@ def check_id(value, prefix):
     assert parsed.version == 4 and str(parsed) == raw, value
 
 
+def check_telemetry(tmp):
+    directory = tmp / "base/logs/telemetry"
+
+    def read(name):
+        data = (directory / name).read_text()
+        for marker in ("private message", "private role", "NotAKey", str(tmp)):
+            assert marker not in data, marker
+        return [json.loads(line) for line in data.splitlines()]
+
+    logged = {(r.get("trace_id"), r.get("span_id")) for r in read("logs.jsonl")}
+    spans = {(s["trace_id"], s["span_id"]): s for s in read("spans.jsonl")}
+
+    def parent(span):
+        key = (span.get("trace_id"), span.get("parent_span_id"))
+        return spans.get(key, {}) if key in logged else {}
+
+    linked = set()
+    for key in logged & spans.keys():
+        span = spans[key]
+        caller = parent(span)
+        if caller.get("name") == "rpc." + span["name"] and parent(caller).get("name") == "cli.rpc.call":
+            linked.add(span["name"])
+        if span["name"] == "rpc.daemon.stream" and caller.get("name") == "cli.stream.subscribe":
+            linked.add(span["name"])
+    assert {"core.agent.create", "core.iteration.start", "core.thread.send", "rpc.daemon.stream"} <= linked, linked
+
+
 def exercise(tmp):
     cli = tmp / "tariboy"
     env = dict(HOME=str(tmp), PATH=f"{tmp}:/usr/bin:/bin", TARIBOY_SHELL_ENV="1",
                TARIBOY_BASE_DIR=str(tmp / "base"), TARIBOY_RUNTIME_DIR=str(tmp / "run"))
+    config = tmp / "config.yaml"
+    config.write_text("tracing:\n  enabled: true\n")
+    env["TARIBOY_CONFIG"] = str(config)
     (tmp / "tmux").symlink_to(shutil.which("tmux"))
     (tmp / "opencode").symlink_to(Path("core/internal/testdata/opencode").resolve())
 
@@ -242,6 +272,7 @@ def exercise(tmp):
             for action in ("cancel", "remove"):
                 subprocess.run([cli, "thread", action, tid], env=env, capture_output=True, timeout=10)
         call("daemon", "stop")
+    check_telemetry(tmp)
 
 
 with tempfile.TemporaryDirectory(dir="/tmp", prefix="tc-") as work:

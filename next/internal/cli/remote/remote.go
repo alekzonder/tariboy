@@ -18,11 +18,12 @@ import (
 type Options struct{ Machine, Watch, Detach, Verbose, Debug bool }
 
 func (b Binding) Run(ctx context.Context, c config.Config, p map[string]any, opt Options, in io.Reader, out, diagnostics io.Writer) error {
-	cl, err := WorkspaceClient(ctx, c)
+	raw, err := WorkspaceClient(ctx, c)
 	if err != nil {
 		return err
 	}
-	defer cl.Client.CloseIdleConnections()
+	defer raw.Client.CloseIdleConnections()
+	cl := observeCommand(ctx, c, raw)
 	enc := output.New(out, opt.Machine, opt.Verbose, b.Definition.Output)
 	var params any = p
 	method := b.Method
@@ -110,7 +111,7 @@ func (d discovery) describe(p map[string]any, enc *output.Encoder) error {
 	return errors.New("unknown method, see tariboy rpc methods")
 }
 
-func SendThread(ctx context.Context, c *rpckit.HTTPClient, p any) (json.RawMessage, error) {
+func SendThread(ctx context.Context, c sdk.Caller, p any) (json.RawMessage, error) {
 	var result json.RawMessage
 	err := c.Call(ctx, "core.thread.send", p, &result)
 	return result, ThreadSendError(err)

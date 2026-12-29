@@ -74,7 +74,7 @@ func Discover(ctx context.Context, c config.Config, group string) (Catalog, erro
 	}
 	defer cl.Client.CloseIdleConnections()
 	var d discovery
-	if err := cl.Call(ctx, "daemon.discover", struct{}{}, &d); err != nil {
+	if err := observeCommand(ctx, c, cl).Call(ctx, "daemon.discover", struct{}{}, &d); err != nil {
 		return nil, err
 	}
 	return d.commands(group)

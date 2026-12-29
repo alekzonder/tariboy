@@ -72,6 +72,27 @@ func Client(c config.Config) (*rpckit.HTTPClient, error) {
 	return cl, nil
 }
 
+// A raw command can issue multiple calls under one server policy.
+type commandClient struct {
+	*rpckit.HTTPClient
+	signals *sdk.Telemetry
+}
+
+func observeCommand(ctx context.Context, c config.Config, cl *rpckit.HTTPClient) *commandClient {
+	client := &commandClient{HTTPClient: cl}
+	if c.Context != "root" {
+		client.signals = sdk.DiscoverTelemetry(ctx, cl)
+	}
+	return client
+}
+
+func (c *commandClient) Call(ctx context.Context, method string, params, result any) error {
+	ctx, end := c.signals.Begin(ctx, method)
+	err := c.HTTPClient.Call(ctx, method, params, result)
+	end(err)
+	return err
+}
+
 func Subscribe(ctx context.Context, p *rpckit.Peer, id, method string, params any) error {
 	var ok bool
 	err := p.Call(ctx, "daemon.watch", map[string]any{"method": method, "params": params, "id": id}, &ok)
@@ -81,7 +102,7 @@ func Subscribe(ctx context.Context, p *rpckit.Peer, id, method string, params an
 	return err
 }
 
-func watch(ctx context.Context, c *rpckit.HTTPClient, method string, params any, receive func(json.RawMessage) error) error {
+func watch(ctx context.Context, c *commandClient, method string, params any, receive func(json.RawMessage) error) error {
 	peer, err := rpckit.Dial(ctx, "ws"+strings.TrimPrefix(c.URL, "http"), c.Client, c.Header, nil)
 	if err != nil {
 		return err
@@ -92,7 +113,10 @@ func watch(ctx context.Context, c *rpckit.HTTPClient, method string, params any,
 		return err
 	}
 	defer stop()
-	if err := Subscribe(ctx, peer, "cli", method, params); err != nil {
+	setup, end := c.signals.Begin(ctx, "daemon.watch")
+	err = Subscribe(setup, peer, "cli", method, params)
+	end(err)
+	if err != nil {
 		return err
 	}
 
