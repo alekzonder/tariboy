@@ -123,3 +123,23 @@ func TestRequestIDForHostSpans(t *testing.T) {
 		t.Fatal("lost request ID")
 	}
 }
+
+func TestPrivateIngest(t *testing.T) {
+	p := &Pipeline{opts: Options{Tracing: true}, local: make(chan Record, 16)}
+	for channel, name := range map[string]string{"shim": "shim.session.send", "provider": "provider.rpc.call", "tool": "tool.rpc.call"} {
+		r := clientRecord()
+		r.Service, r.Component, r.Name = channel, name[:strings.LastIndexByte(name, '.')], name
+		data, _ := json.Marshal([]Record{r})
+		if p.Ingest(data, "operator") == nil || p.Ingest(data, channel) != nil {
+			t.Fatal(channel)
+		}
+		if got := (<-p.local).Service; got != channel {
+			t.Fatal(got)
+		}
+		r.Name = channel + ".rpc.PRIVATE"
+		data, _ = json.Marshal([]Record{r})
+		if p.Ingest(data, channel) == nil {
+			t.Fatal("accepted arbitrary name")
+		}
+	}
+}

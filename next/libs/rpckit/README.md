@@ -94,3 +94,20 @@ context lasts for the subscription. Keep callbacks brief and invoke the
 returned cancel function when finished. Call `Reconnect` to restore active
 subscriptions, `Refresh` to reload discovery and `Close` on teardown.
 A lost reply leaves the result of a write unknown.
+
+## Process diagnostics
+
+The optional `observe` package scopes an OpenTelemetry provider to one
+connection or launch. Pass the server policy to `observe.New` and use
+constant names from the receiving service catalog. Keep a buffer per
+trust boundary. Pass `observe.Parent(ctx)` only when tracing is enabled.
+To accept a parent use `observe.Extract` after authenticating the call.
+Use `rpckit.WithTraceparent` to opt in on a single outgoing call.
+Incoming parents are available through `rpckit.Traceparent`.
+
+`Buffer.Begin` returns the child context and a completion function.
+Complete exactly once with the operation error. Logs use safe outcomes
+and exclude the error text. Drain returns one detached JSON array of
+up to 64 records and 64 KiB, or nil. Drain before transport shutdown.
+The buffer drops new records while full. It never writes to the
+filesystem or connects to a server. Drop the buffer on identity changes.
