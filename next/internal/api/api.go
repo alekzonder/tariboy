@@ -73,13 +73,16 @@ func (cmd OperatorCommand) RPCDefinition() *commandkit.Command {
 		c.Fields = append(c.Fields, commandkit.Field{Key: "password", Name: "password", Type: "string", Required: true})
 		return &c
 	}
-	if cmd.Method != "core.thread.send" || cmd.Definition == nil {
+	if cmd.Definition == nil || (cmd.Method != "core.thread.send" && cmd.Method != "core.thread.fork" && cmd.Method != "core.iteration.start") {
 		return cmd.Definition
 	}
 	c := *cmd.Definition
 	c.Fields = append(slices.Clip(c.Fields), commandkit.Field{
 		Key: "attachment_batch_id", Name: "attachment-batch-id", Type: "string",
 	})
+	if cmd.Method == "core.iteration.start" {
+		c.Fields = append(c.Fields, commandkit.Field{Key: "new_thread", Name: "new-thread", Type: "bool"})
+	}
 	return &c
 }
 

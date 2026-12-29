@@ -258,7 +258,7 @@ func TestThreadPageAndStaleInput(t *testing.T) {
 	}
 	var item Thread
 	item.RunID, item.Reason = "run", "canceled"
-	if err := r.Threads.sendAgent(ctx, &item, ThreadSend{RunID: "run", RequestID: "turn", Text: "late"}); !errors.Is(err, harnesskit.ErrBusy) {
+	if err := r.Threads.sendAgent(ctx, &item, ThreadSend{RunID: "run", RequestID: "turn", Text: "late"}, "", ""); !errors.Is(err, harnesskit.ErrBusy) {
 		t.Fatal(err)
 	}
 }

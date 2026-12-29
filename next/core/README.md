@@ -149,6 +149,22 @@ iteration against a concurrent reset. Threads.Fork(ctx, id, prompt) requires
 a native fork and a prompt for an agent, or an empty prompt for standalone
 work. The returned thread has a new ID and an optional ParentThreadID.
 
+To start without reusing a persistent conversation, call
+`Iterations.StartAgent(ctx, name, prompt, expectedID, nil, true, core.AgentAttachment{})`.
+Supply the observed CurrentThreadID for persistent agents and an empty ID
+for fresh agents. The previous binding stays in place until the harness
+accepts the new request. An uncertain delivery may require a session reset.
+
+For manual session starts or forks with files, upload as a verified operator
+through Threads.UploadAttachments. Set ThreadID to `"agent/"+name` and CWD to
+the configured directory, leaving it empty for the default workspace.
+Pass the authenticated principal and returned batch ID in AgentAttachment
+to Iterations.StartAgent or Threads.ForkWithAttachments. Use the batch suffix
+as the prompt or append it after two newlines. Reservation pins the staged
+files to the resulting thread. To steer a running session, upload using
+the live thread ID and directory, then call Threads.SendAttachments with
+the observed run and request IDs. Never retry an uncertain delivery blindly.
+
 For standalone exec or tmux, set ThreadConfig.ExecutionMode and use
 Threads.Start(ctx, id, prompt) for each process. Use Threads.SendRequest
 with the active RunID for tmux input. Agent session input requires both

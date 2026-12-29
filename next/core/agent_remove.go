@@ -94,5 +94,9 @@ func (s *Agents) finishRemoval(ctx context.Context, name string) error {
 	if err != nil {
 		return fmt.Errorf("agent cleanup incomplete, retry agent remove %s: %w", name, err)
 	}
-	return s.store.Forget(ctx, name)
+	if err := s.store.Forget(ctx, name); err != nil {
+		return err
+	}
+	s.r.Threads.removeAttachments(ctx)
+	return nil
 }

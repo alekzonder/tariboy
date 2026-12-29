@@ -253,8 +253,8 @@ which returns the entire array in one frame.
 
 ## Thread attachments
 
-Use HTTP API 1.1 and Core API 1.9 on the same operator connection. Create a
-standalone session thread first. Uploading files alone never starts a turn.
+Use HTTP API 1.1 and Core API 1.9 on the same operator connection for a
+standalone session thread. Agent sessions require Core API 1.17. Uploading files alone never starts a turn.
 
 1. POST `/thread-attachments` as multipart/form-data. First send a `metadata`
    part with JSON containing `thread_id`, the thread's `cwd`, the
@@ -274,6 +274,15 @@ standalone session thread first. Uploading files alone never starts a turn.
    `/thread-attachments/info`. The `batches` array contains only pinned
    batches for that thread. Collapse the paths only when the entire suffix
    matches a user message. A matching suffix alone cannot confirm delivery.
+
+For a manual agent launch or branch, upload with `thread_id` set to
+`agent/NAME` and the configured agent `cwd` (empty for the default).
+Send the suffix in `prompt` with `attachment_batch_id` on
+`core.iteration.start` or `core.thread.fork`. When starting from a persistent
+binding, include its `expected_thread_id`. Set `new_thread` to true to start
+without the saved context. This avoids resetting the session in advance.
+For a live follow-up, use the actual thread ID and the observed turn IDs
+with `core.thread.send`. Process modes do not accept attachments.
 
 See [storage and expiry](state-model.mdx#thread-attachments) and
 [access controls](../security-controls.mdx#thread-attachments).

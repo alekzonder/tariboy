@@ -137,7 +137,7 @@ export type CoreIterationSendParams = { "id": string; "text": string }
 export type CoreIterationSendResult = Record<string, never>
 export type CoreIterationSendKeysParams = { "id": string; "items": Array<SchemaCoreIterationKeyItem> }
 export type CoreIterationSendKeysResult = Record<string, never>
-export type CoreIterationStartParams = { "environment"?: SchemaCoreIterationEnvironmentChange; "expected_thread_id"?: string; "name": string; "prompt"?: string }
+export type CoreIterationStartParams = { "attachment_batch_id"?: string; "environment"?: SchemaCoreIterationEnvironmentChange; "expected_thread_id"?: string; "name": string; "new_thread"?: boolean; "prompt"?: string }
 export type CoreIterationStartResult = SchemaCoreIterationIteration
 export type CoreIterationStatusParams = { "id": string }
 export type CoreIterationStatusResult = SchemaCoreIterationStatusResult
@@ -182,7 +182,7 @@ export type CoreThreadCreateResult = SchemaCoreThreadThread
 export type CoreThreadEnvironmentParams = { "id": string }
 export type CoreThreadEnvironmentResult = SchemaCoreThreadThreadEnvironment
 export type CoreThreadEventsParams = { "events": Array<SchemaCoreThreadEvent> | null; "gap": boolean; "id": string; "run_id": string; "seq": bigint }
-export type CoreThreadForkParams = { "id": string; "prompt"?: string }
+export type CoreThreadForkParams = { "attachment_batch_id"?: string; "id": string; "prompt"?: string }
 export type CoreThreadForkResult = SchemaCoreThreadThread
 export type CoreThreadGetParams = { "id": string }
 export type CoreThreadGetResult = SchemaCoreThreadThread
@@ -914,7 +914,7 @@ export function createCoreClient(c: RpcClient) {
         screen: async (p: CoreIterationScreenParams, options?: CallOptions) => c.call<CoreIterationScreenResult>("core.iteration.screen", p, version, options),
         send: async (p: CoreIterationSendParams, options?: CallOptions) => c.call<CoreIterationSendResult>("core.iteration.send", p, version, options),
         sendKeys: async (p: CoreIterationSendKeysParams, options?: CallOptions) => c.call<CoreIterationSendKeysResult>("core.iteration.send-keys", codec<CoreIterationSendKeysParams>({"properties":{"items":{"items":{"$ref":"#/components/schemas/core.iteration.KeyItem"}}}}, components)(structuredClone(p)), version, options),
-        start: async (p: CoreIterationStartParams, options?: CallOptions) => c.call<CoreIterationStartResult>("core.iteration.start", codec<CoreIterationStartParams>({"properties":{"environment":{"$ref":"#/components/schemas/core.iteration.EnvironmentChange"}}}, components)(structuredClone(p)), p.environment === undefined ? version : "1.13.0", options, codec<CoreIterationStartResult>({"$ref":"#/components/schemas/core.iteration.Iteration"}, components)),
+        start: async (p: CoreIterationStartParams, options?: CallOptions) => c.call<CoreIterationStartResult>("core.iteration.start", codec<CoreIterationStartParams>({"properties":{"environment":{"$ref":"#/components/schemas/core.iteration.EnvironmentChange"}}}, components)(structuredClone(p)), p.attachment_batch_id === undefined && p.new_thread === undefined ? p.environment === undefined ? version : "1.13.0" : "1.17.0", options, codec<CoreIterationStartResult>({"$ref":"#/components/schemas/core.iteration.Iteration"}, components)),
         status: async (p: CoreIterationStatusParams, options?: CallOptions) => c.call<CoreIterationStatusResult>("core.iteration.status", p, version, options, codec<CoreIterationStatusResult>({"$ref":"#/components/schemas/core.iteration.StatusResult"}, components)),
       },
       mail: {
@@ -950,7 +950,7 @@ export function createCoreClient(c: RpcClient) {
         configure: async (p: CoreThreadConfigureParams, options?: CallOptions) => c.call<CoreThreadConfigureResult>("core.thread.configure", codec<CoreThreadConfigureParams>({"properties":{"environment":{"$ref":"#/components/schemas/core.thread.EnvironmentChange"}}}, components)(structuredClone(p)), "1.13.0", options, codec<CoreThreadConfigureResult>({"$ref":"#/components/schemas/core.thread.ThreadEnvironment"}, components)),
         create: async (p: CoreThreadCreateParams, options?: CallOptions) => c.call<CoreThreadCreateResult>("core.thread.create", codec<CoreThreadCreateParams>({"properties":{"environment":{"$ref":"#/components/schemas/core.thread.EnvironmentChange"}}}, components)(structuredClone(p)), p.environment === undefined ? version : "1.13.0", options, codec<CoreThreadCreateResult>({"$ref":"#/components/schemas/core.thread.Thread"}, components)),
         environment: async (p: CoreThreadEnvironmentParams, options?: CallOptions) => c.call<CoreThreadEnvironmentResult>("core.thread.environment", p, "1.13.0", options, codec<CoreThreadEnvironmentResult>({"$ref":"#/components/schemas/core.thread.ThreadEnvironment"}, components)),
-        fork: async (p: CoreThreadForkParams, options?: CallOptions) => c.call<CoreThreadForkResult>("core.thread.fork", p, version, options, codec<CoreThreadForkResult>({"$ref":"#/components/schemas/core.thread.Thread"}, components)),
+        fork: async (p: CoreThreadForkParams, options?: CallOptions) => c.call<CoreThreadForkResult>("core.thread.fork", p, p.attachment_batch_id === undefined ? version : "1.17.0", options, codec<CoreThreadForkResult>({"$ref":"#/components/schemas/core.thread.Thread"}, components)),
         get: Object.assign(async (p: CoreThreadGetParams, options?: CallOptions) => c.call<CoreThreadGetResult>("core.thread.get", p, version, options, codec<CoreThreadGetResult>({"$ref":"#/components/schemas/core.thread.Thread"}, components)), {
           watch: async (p: CoreThreadGetParams, onData: (data: CoreThreadGetResult) => void, onError: (e: Error) => void) => c.watch("core.thread.get", p, onData, onError, version, codec<CoreThreadGetResult>({"$ref":"#/components/schemas/core.thread.Thread"}, components)),
         }),

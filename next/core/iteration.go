@@ -66,6 +66,17 @@ func (s *Iterations) StartInThread(ctx context.Context, name, prompt, threadID s
 }
 
 func (s *Iterations) StartWithEnvironment(ctx context.Context, name, prompt, threadID string, change *EnvironmentChange) (Iteration, error) {
+	return s.StartAgent(ctx, name, prompt, threadID, change, false, AgentAttachment{})
+}
+
+// AgentAttachment binds a manual agent launch to a staged operator upload.
+type AgentAttachment struct {
+	PrincipalID string
+	BatchID     string
+}
+
+// StartAgent guards an explicit new conversation against competing session changes.
+func (s *Iterations) StartAgent(ctx context.Context, name, prompt, threadID string, change *EnvironmentChange, newThread bool, file AgentAttachment) (Iteration, error) {
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	if s.r.loopDone == nil || s.r.lifetime.Err() != nil {
@@ -85,7 +96,17 @@ func (s *Iterations) StartWithEnvironment(ctx context.Context, name, prompt, thr
 	if threadID != "" && (a.SessionPolicy != "persistent" || a.CurrentThreadID != threadID) {
 		return Iteration{}, harnesskit.ErrBusy
 	}
-	return s.r.Threads.launchAgent(ctx, a, "manual", prompt, Thread{}, change)
+	if (newThread || file.BatchID != "") && a.SessionPolicy == "persistent" && threadID != a.CurrentThreadID {
+		return Iteration{}, harnesskit.ErrBusy
+	}
+	if newThread {
+		if !harnesskit.DescribeMode(a.ExecutionMode).Session {
+			return Iteration{}, harnesskit.ErrUnsupported
+		}
+		// Clear only the proposed launch. Confirmed delivery changes the durable binding.
+		a.SessionID, a.CurrentThreadID = "", ""
+	}
+	return s.r.Threads.launchAgent(ctx, a, "manual", prompt, Thread{}, change, file)
 }
 
 func (s *Iterations) Cancel(ctx context.Context, id string) error {

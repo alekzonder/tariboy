@@ -254,3 +254,18 @@ func TestThreadListWatchesLiveAgentState(t *testing.T) {
 	}
 	t.Fatal("late approvals and turn IDs would not refresh before agent completion")
 }
+
+func TestAgentUploadsRequireVerifiedOperator(t *testing.T) {
+	a, err := New(nil, Identity{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for method, params := range map[string]map[string]string{
+		"core.iteration.start": {"name": "alice", "prompt": "test", "attachment_batch_id": "invalid"},
+		"core.thread.fork":     {"id": "thread_1", "prompt": "test", "attachment_batch_id": "invalid"},
+	} {
+		if err := a.Registry.Call(t.Context(), method, params, nil); err == nil || !strings.Contains(err.Error(), "access denied") {
+			t.Errorf("%s: %v", method, err)
+		}
+	}
+}

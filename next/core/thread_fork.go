@@ -15,12 +15,17 @@ import (
 
 // Fork creates a separate native context. Only an agent fork also starts an iteration.
 func (s *Threads) Fork(ctx context.Context, id, prompt string) (Thread, error) {
+	return s.ForkWithAttachments(ctx, id, prompt, AgentAttachment{})
+}
+
+// ForkWithAttachments consumes staged files only in the new agent thread.
+func (s *Threads) ForkWithAttachments(ctx context.Context, id, prompt string, file AgentAttachment) (Thread, error) {
 	var result Thread
 	err := s.change(ctx, id, func(ctx context.Context, source *Thread) error {
 		if source.process() || source.SessionID == "" || source.Status == "lost" {
 			return harnesskit.ErrUnsupported
 		}
-		if (source.Agent == "") != (prompt == "") {
+		if (source.Agent == "") != (prompt == "") || source.Agent == "" && file.BatchID != "" {
 			return harnesskit.ErrInvalid
 		}
 		cfg := native(source.Config, "")
@@ -34,7 +39,7 @@ func (s *Threads) Fork(ctx context.Context, id, prompt string) (Thread, error) {
 			return harnesskit.ErrUnsupported
 		}
 		if source.Agent != "" {
-			result, err = s.forkAgent(ctx, *source, prompt)
+			result, err = s.forkAgent(ctx, *source, prompt, file)
 			return err
 		}
 		if source.RunID != "" {
@@ -56,7 +61,7 @@ func (s *Threads) Fork(ctx context.Context, id, prompt string) (Thread, error) {
 	return result, err
 }
 
-func (s *Threads) forkAgent(ctx context.Context, source Thread, prompt string) (Thread, error) {
+func (s *Threads) forkAgent(ctx context.Context, source Thread, prompt string, file AgentAttachment) (Thread, error) {
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	if s.r.loopDone == nil || s.r.lifetime.Err() != nil {
@@ -79,7 +84,7 @@ func (s *Threads) forkAgent(ctx context.Context, source Thread, prompt string) (
 	if a.Harness != source.Harness || a.Digest != source.Digest || a.ExecutionMode != source.ExecutionMode || s.r.agentCWD(a) != source.CWD && !harnesskit.ResumeAcrossCWD(a.Harness) {
 		return Thread{}, harnesskit.ErrUnsupported
 	}
-	it, err := s.launchAgent(ctx, a, "manual", prompt, source, nil)
+	it, err := s.launchAgent(ctx, a, "manual", prompt, source, nil, file)
 	if err != nil {
 		return Thread{}, err
 	}

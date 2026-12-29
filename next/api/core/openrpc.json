@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.16.0"
+    "version": "1.17.0"
   },
   "x-tariboy-apis": {
-    "core": "1.16.0"
+    "core": "1.17.0"
   },
   "methods": [
     {
@@ -1532,6 +1532,13 @@
           }
         },
         {
+          "name": "attachment_batch_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
           "name": "environment",
           "required": false,
           "schema": {
@@ -1543,6 +1550,13 @@
           "required": false,
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "new_thread",
+          "required": false,
+          "schema": {
+            "type": "boolean"
           }
         },
         {
@@ -2669,6 +2683,13 @@
         {
           "name": "id",
           "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "attachment_batch_id",
+          "required": false,
           "schema": {
             "type": "string"
           }

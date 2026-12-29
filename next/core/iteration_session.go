@@ -276,17 +276,19 @@ func (s *Iterations) updateSession(ctx context.Context, tx *sql.Tx, it *Iteratio
 		return false, err
 	}
 	wasRunning := a.Running
+	// A launch in a separate context cannot replace a saved session until accepted.
+	replacing := it.Forked || it.ThreadID != "" && a.CurrentThreadID != "" && it.ThreadID != a.CurrentThreadID
 	switch {
-	case it.Forked && it.Delivery == "lost":
+	case replacing && it.Delivery == "lost":
 		return false, nil
-	case it.Delivery == "lost" || (it.Forked || a.SessionID == "" && a.SavedSession == nil) && it.Delivery == "unknown":
+	case it.Delivery == "lost" || (replacing || a.SessionID == "" && a.SavedSession == nil) && it.Delivery == "unknown":
 		a.ResetRequired, a.Running = true, false
 	case it.Delivery == "accepted":
 		a.CurrentThreadID = it.ThreadID
 	default:
 		return false, nil
 	}
-	if !it.Forked || it.Delivery == "accepted" {
+	if !replacing || it.Delivery == "accepted" {
 		s.r.bindSession(&a, it.SessionID, it.Harness, it.Digest, it.CWD)
 	}
 	return wasRunning && !a.Running, agent.Save(ctx, tx, a)

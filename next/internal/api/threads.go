@@ -24,6 +24,33 @@ type threadStart struct {
 	Prompt string `json:"prompt,omitempty"`
 }
 
+type threadFork struct {
+	ID                string `json:"id"`
+	Prompt            string `json:"prompt,omitempty"`
+	AttachmentBatchID string `json:"attachment_batch_id,omitempty"`
+}
+
+func operatorAttachment(ctx context.Context, batch string) (core.AgentAttachment, error) {
+	if batch == "" {
+		return core.AgentAttachment{}, nil
+	}
+	id, _ := ctx.Value(identityKey{}).(OperatorIdentity)
+	if id.PrincipalID == "" || id.InstallationID == "" {
+		return core.AgentAttachment{}, &rpckit.Error{Code: -32003, Message: "access denied"}
+	}
+	return core.AgentAttachment{PrincipalID: id.PrincipalID, BatchID: batch}, nil
+}
+
+func attachmentError(err error) error {
+	switch {
+	case errors.Is(err, core.ErrAttachmentDenied):
+		return &rpckit.Error{Code: -32003, Message: "access denied"}
+	case errors.Is(err, core.ErrAttachmentInvalid), errors.Is(err, core.ErrAttachmentLimit), errors.Is(err, core.ErrAttachmentConflict), errors.Is(err, core.ErrAttachmentNotFound):
+		return invalid("Attachment unavailable or expired. Upload the files again.")
+	}
+	return err
+}
+
 type threadTerminalInput struct {
 	ID    string               `json:"id"`
 	RunID string               `json:"run_id"`
@@ -79,8 +106,13 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 		bind(a, "core.thread.list", "List conversations", "", "thread.changed iteration.output core.agent.removed", func(ctx context.Context, p core.ThreadFilter) ([]core.Thread, error) {
 			return r.Threads.Page(ctx, p)
 		}),
-		bind(a, "core.thread.fork", "Fork a native session into a new thread", "id", "", func(ctx context.Context, p threadStart) (core.Thread, error) {
-			return r.Threads.Fork(ctx, p.ID, p.Prompt)
+		bind(a, "core.thread.fork", "Fork a native session into a new thread", "id", "", func(ctx context.Context, p threadFork) (core.Thread, error) {
+			file, err := operatorAttachment(ctx, p.AttachmentBatchID)
+			if err != nil {
+				return core.Thread{}, err
+			}
+			t, err := r.Threads.ForkWithAttachments(ctx, p.ID, p.Prompt, file)
+			return t, attachmentError(err)
 		}),
 		bind(a, "core.thread.start", "Start a standalone process", "id", "", func(ctx context.Context, p threadStart) (core.Thread, error) {
 			return r.Threads.Start(ctx, p.ID, p.Prompt)
@@ -113,18 +145,12 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 		bind(a, "core.thread.get", "Read conversation status and pending permissions", "id", "thread.changed", func(ctx context.Context, p core.ThreadID) (core.Thread, error) { return r.Threads.Get(ctx, p.ID) }),
 		bind(a, "core.thread.send", "Send a message or steer active generation", "id text", "", func(ctx context.Context, p threadSend) (core.ThreadSendAck, error) {
 			if p.AttachmentBatchID != "" {
-				id, _ := ctx.Value(identityKey{}).(OperatorIdentity)
-				if id.PrincipalID == "" || id.InstallationID == "" {
-					return core.ThreadSendAck{}, &rpckit.Error{Code: -32003, Message: "access denied"}
+				file, err := operatorAttachment(ctx, p.AttachmentBatchID)
+				if err != nil {
+					return core.ThreadSendAck{}, err
 				}
-				ack, err := r.Threads.SendAttachments(ctx, p.ThreadSend, id.PrincipalID, p.AttachmentBatchID)
-				switch {
-				case errors.Is(err, core.ErrAttachmentDenied):
-					return ack, &rpckit.Error{Code: -32003, Message: "access denied"}
-				case errors.Is(err, core.ErrAttachmentInvalid), errors.Is(err, core.ErrAttachmentLimit), errors.Is(err, core.ErrAttachmentConflict), errors.Is(err, core.ErrAttachmentNotFound):
-					return ack, invalid("Attachment unavailable or expired. Upload the files again.")
-				}
-				return ack, err
+				ack, err := r.Threads.SendAttachments(ctx, p.ThreadSend, file.PrincipalID, file.BatchID)
+				return ack, attachmentError(err)
 			}
 			return r.Threads.SendRequest(ctx, p.ThreadSend)
 		}),

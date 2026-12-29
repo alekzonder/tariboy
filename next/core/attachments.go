@@ -19,6 +19,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/alekzonder/tariboy/next/core/internal/agent"
+	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/core/internal/thread"
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
@@ -71,7 +73,7 @@ func (m AttachmentUpload) validate(principal string) (int64, error) {
 	if principal == "" || principal != m.PrincipalID {
 		return 0, ErrAttachmentDenied
 	}
-	if m.ThreadID == "" || m.CWD == "" || m.InstallationID == "" || len(m.Files) == 0 {
+	if m.ThreadID == "" || m.CWD == "" && !strings.HasPrefix(m.ThreadID, "agent/") || m.InstallationID == "" || len(m.Files) == 0 {
 		return 0, ErrAttachmentInvalid
 	}
 	if len(m.Files) > 8 {
@@ -107,18 +109,36 @@ func (s *Threads) batch(id string, expires int64, files []AttachmentFile) Attach
 	return AttachmentBatch{BatchID: id, ExpiresAt: time.Unix(expires, 0).UTC().Format(time.RFC3339), Files: files, Suffix: suffix.String()}
 }
 
-func (m AttachmentUpload) checkTarget(ctx context.Context, tx *sql.Tx) error {
+func (s *Threads) attachmentTarget(ctx context.Context, tx *sql.Tx, m AttachmentUpload) (goqu.Ex, error) {
+	if name, ok := strings.CutPrefix(m.ThreadID, "agent/"); ok {
+		a, err := agent.Get(ctx, tx, name)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrAttachmentNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
+		cwd := s.r.agentCWD(a)
+		if m.CWD != a.CWD && m.CWD != cwd || !harnesskit.DescribeMode(a.ExecutionMode).Session || sessionError(a) != nil {
+			return nil, ErrAttachmentConflict
+		}
+		var instance string
+		if err := storage.Scan(ctx, tx, agent.WithGrants(name).Select("agents.instance"), &instance); err != nil {
+			return nil, err
+		}
+		return goqu.Ex{"agent_instance": instance, "cwd": cwd}, nil
+	}
 	t, err := thread.GetTx(ctx, tx, m.ThreadID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrAttachmentNotFound
+		return nil, ErrAttachmentNotFound
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if t.ArchivedAt != "" || t.CWD != m.CWD || t.Agent != "" || !harnesskit.DescribeMode(t.ExecutionMode).Session {
-		return ErrAttachmentConflict
+	if t.ArchivedAt != "" || t.CWD != m.CWD || !harnesskit.DescribeMode(t.ExecutionMode).Session || t.Agent != "" && (t.RunID == "" || t.Reason == "canceled") {
+		return nil, ErrAttachmentConflict
 	}
-	return nil
+	return goqu.Ex{"thread_id": t.ID, "cwd": t.CWD}, nil
 }
 
 func (s *Threads) reserveAttachments(ctx context.Context, m AttachmentUpload, id string, size int64) error {
@@ -127,7 +147,8 @@ func (s *Threads) reserveAttachments(ctx context.Context, m AttachmentUpload, id
 		return err
 	}
 	return s.r.store.Update(ctx, func(tx *sql.Tx) error {
-		if err := m.checkTarget(ctx, tx); err != nil {
+		target, err := s.attachmentTarget(ctx, tx, m)
+		if err != nil {
 			return err
 		}
 		db := goqu.NewTx("sqlite3", tx)
@@ -150,7 +171,8 @@ func (s *Threads) reserveAttachments(ctx context.Context, m AttachmentUpload, id
 			return ErrAttachmentBusy
 		}
 		_, err = db.Insert("attachments").Prepared(true).Rows(goqu.Record{
-			"id": id, "thread_id": m.ThreadID, "principal_id": m.PrincipalID, "cwd": m.CWD, "size": size, "expires_at": 0, "state": "uploading", "files": data,
+			"id": id, "thread_id": target["thread_id"], "agent_instance": target["agent_instance"], "principal_id": m.PrincipalID, "cwd": target["cwd"],
+			"size": size, "expires_at": 0, "state": "uploading", "files": data,
 		}).Executor().ExecContext(ctx)
 		return err
 	})
@@ -224,11 +246,18 @@ func (s *Threads) receiveAttachments(ctx context.Context, m AttachmentUpload, b 
 	expires := time.Now().Add(24 * time.Hour).Unix()
 	b.ExpiresAt = time.Unix(expires, 0).UTC().Format(time.RFC3339)
 	return s.r.store.Update(ctx, func(tx *sql.Tx) error {
-		if err := m.checkTarget(ctx, tx); err != nil {
+		target, err := s.attachmentTarget(ctx, tx, m)
+		if err != nil {
 			return err
 		}
-		_, err := goqu.NewTx("sqlite3", tx).Update("attachments").Prepared(true).Set(goqu.Record{"state": "ready", "expires_at": expires}).Where(goqu.Ex{"id": b.BatchID}).Executor().ExecContext(ctx)
-		return err
+		result, err := goqu.NewTx("sqlite3", tx).Update("attachments").Prepared(true).Set(goqu.Record{"state": "ready", "expires_at": expires}).Where(target, goqu.Ex{"id": b.BatchID, "state": "uploading"}).Executor().ExecContext(ctx)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return ErrAttachmentConflict
+		}
+		return nil
 	})
 }
 
@@ -239,9 +268,9 @@ type attachmentRow struct {
 	Files   []byte `db:"files"`
 }
 
-func (s *Threads) readAttachments(ctx context.Context, where goqu.Ex) ([]AttachmentBatch, bool, error) {
+func (s *Threads) readAttachments(ctx context.Context, q *goqu.SelectDataset) ([]AttachmentBatch, bool, error) {
 	var rows []attachmentRow
-	err := goqu.New("sqlite3", s.r.store.DB).From("attachments").Prepared(true).Select("id", "expires_at", "state", "files").Where(where).ScanStructsContext(ctx, &rows)
+	err := q.Prepared(true).Select("id", "expires_at", "state", "files").ScanStructsContext(ctx, &rows)
 	if err != nil {
 		return nil, false, err
 	}
@@ -269,54 +298,99 @@ func (s *Threads) AttachmentInfo(ctx context.Context, threadID string, ids []str
 	} else if err != nil {
 		return nil, err
 	}
-	batches, _, err := s.readAttachments(ctx, goqu.Ex{"thread_id": threadID, "id": ids, "state": "pinned"})
+	query := goqu.New("sqlite3", s.r.store.DB).From("attachments").Where(goqu.Ex{"thread_id": threadID, "id": ids, "state": "pinned"})
+	batches, _, err := s.readAttachments(ctx, query)
 	return batches, err
 }
 
 // SendAttachments verifies a server-issued suffix and binds delivery to the observed turn.
 func (s *Threads) SendAttachments(ctx context.Context, p ThreadSend, principal, batchID string) (ThreadSendAck, error) {
-	if principal == "" || !rpckit.Authorized(ctx) {
-		return ThreadSendAck{}, ErrAttachmentDenied
-	}
-	if !attachmentID.MatchString(batchID) || !utf8.ValidString(p.Text) {
-		return ThreadSendAck{}, ErrAttachmentInvalid
-	}
-	if len(p.Text) > rpckit.MaxMessageSize {
-		return ThreadSendAck{}, ErrAttachmentLimit
+	if err := checkAttachmentSend(ctx, p.Text, principal, batchID); err != nil {
+		return ThreadSendAck{}, err
 	}
 	return s.sendRequest(ctx, p, principal, batchID)
 }
 
-func (s *Threads) deliverAttachments(ctx context.Context, t *Thread, q shim.SessionRequest, principal, id string, change *EnvironmentChange) (shim.SessionReply, error) {
-	var reply shim.SessionReply
-	batches, ready, err := s.readAttachments(ctx, goqu.Ex{"thread_id": t.ID, "cwd": t.CWD, "principal_id": principal, "id": id, "state": []string{"ready", "pinned"}})
+func checkAttachmentSend(ctx context.Context, text, principal, batchID string) error {
+	if principal == "" || !rpckit.Authorized(ctx) {
+		return ErrAttachmentDenied
+	}
+	if !attachmentID.MatchString(batchID) || !utf8.ValidString(text) {
+		return ErrAttachmentInvalid
+	}
+	if len(text) > rpckit.MaxMessageSize {
+		return ErrAttachmentLimit
+	}
+	return nil
+}
+
+func (s *Threads) verifyAttachments(ctx context.Context, query *goqu.SelectDataset, text string) (AttachmentBatch, bool, error) {
+	batches, ready, err := s.readAttachments(ctx, query)
 	if err != nil {
-		return reply, err
+		return AttachmentBatch{}, false, err
 	}
 	if len(batches) != 1 {
-		return reply, ErrAttachmentConflict
+		return AttachmentBatch{}, false, ErrAttachmentConflict
 	}
 	b := batches[0]
-	if q.Text != b.Suffix && (len(q.Text) <= len(b.Suffix)+2 || !strings.HasSuffix(q.Text, "\n\n"+b.Suffix)) {
-		return reply, ErrAttachmentInvalid
+	if text != b.Suffix && (len(text) <= len(b.Suffix)+2 || !strings.HasSuffix(text, "\n\n"+b.Suffix)) {
+		return AttachmentBatch{}, false, ErrAttachmentInvalid
+	}
+	if ready && b.ExpiresAt <= time.Now().UTC().Format(time.RFC3339) {
+		return AttachmentBatch{}, false, ErrAttachmentConflict
+	}
+	return b, ready, s.checkAttachmentFiles(b)
+}
+
+// A successful reservation and its attachment pin commit together. Until then
+// a rejected launch can be retried without uploading the files again.
+func (s *Threads) pinAgentAttachments(ctx context.Context, tx *sql.Tx, it Iteration, text string, file AgentAttachment) (AttachmentBatch, error) {
+	if err := checkAttachmentSend(ctx, text, file.PrincipalID, file.BatchID); err != nil {
+		return AttachmentBatch{}, err
+	}
+	if !harnesskit.DescribeMode(it.ExecutionMode).Session {
+		return AttachmentBatch{}, ErrAttachmentConflict
+	}
+	db := goqu.NewTx("sqlite3", tx)
+	where := goqu.Ex{"id": file.BatchID, "principal_id": file.PrincipalID, "cwd": it.CWD, "thread_id": nil, "agent_instance": agent.WithGrants(it.Agent).Select("agents.instance"), "state": "ready"}
+	b, _, err := s.verifyAttachments(ctx, db.From("attachments").Where(where), text)
+	if err != nil {
+		return AttachmentBatch{}, err
+	}
+	result, err := db.Update("attachments").Prepared(true).Set(goqu.Record{"thread_id": it.ThreadID, "agent_instance": nil, "state": "pinned"}).Where(where, goqu.C("expires_at").Gt(time.Now().Unix())).Executor().ExecContext(ctx)
+	if err != nil {
+		return AttachmentBatch{}, attachmentStorageError(err)
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return AttachmentBatch{}, ErrAttachmentConflict
+	}
+	return b, nil
+}
+
+func (s *Threads) deliverAttachments(ctx context.Context, t *Thread, q shim.SessionRequest, principal, id string, change *EnvironmentChange) (shim.SessionReply, error) {
+	var reply shim.SessionReply
+	query := goqu.New("sqlite3", s.r.store.DB).From("attachments").Where(goqu.Ex{"thread_id": t.ID, "cwd": t.CWD, "principal_id": principal, "id": id, "state": []string{"ready", "pinned"}})
+	b, ready, err := s.verifyAttachments(ctx, query, q.Text)
+	if err != nil {
+		return reply, err
 	}
 	if q.TitleBytes > 0 {
 		q.TitleBytes = max(0, len(q.Text)-len(b.Suffix)-2)
 	}
-	if ready && b.ExpiresAt <= time.Now().UTC().Format(time.RFC3339) {
-		return reply, ErrAttachmentConflict
-	}
-	if err := s.checkAttachmentFiles(b); err != nil {
-		return reply, err
-	}
-	launching := t.RunID == "" || change != nil
-	if err := s.ensure(ctx, t, change); err != nil {
-		return reply, err
-	}
-	if launching {
-		if err := s.checkAttachmentFiles(b); err != nil {
+	var target shim.SessionTarget
+	if t.Agent != "" {
+		target = s.r.spec(t.Agent, t.IterationID).Target()
+	} else {
+		launching := t.RunID == "" || change != nil
+		if err := s.ensure(ctx, t, change); err != nil {
 			return reply, err
 		}
+		if launching {
+			if err := s.checkAttachmentFiles(b); err != nil {
+				return reply, err
+			}
+		}
+		target = s.target(*t)
 	}
 	if !rpckit.Authorized(ctx) {
 		return reply, ErrAttachmentDenied
@@ -331,7 +405,7 @@ func (s *Threads) deliverAttachments(ctx context.Context, t *Thread, q shim.Sess
 			return reply, ErrAttachmentConflict
 		}
 	}
-	reply, err = s.target(*t).Call(ctx, q)
+	reply, err = target.Call(ctx, q)
 	// Preserve a new pin across any ambiguous write. Already used batches always stay pinned.
 	if ready && attachmentNotWritten(err) {
 		_, undoErr := update.Set(goqu.Record{"state": "ready"}).Executor().ExecContext(context.WithoutCancel(ctx))
@@ -351,7 +425,7 @@ func attachmentNotWritten(err error) bool {
 
 func (s *Threads) discardAttachments(ctx context.Context, id string) {
 	db := goqu.New("sqlite3", s.r.store.DB)
-	_, err := db.Update("attachments").Prepared(true).Set(goqu.Record{"thread_id": nil, "state": "ready"}).Where(goqu.Ex{"id": id}).Executor().ExecContext(ctx)
+	_, err := db.Update("attachments").Prepared(true).Set(goqu.Record{"thread_id": nil, "agent_instance": nil, "state": "ready"}).Where(goqu.Ex{"id": id}).Executor().ExecContext(ctx)
 	if err == nil {
 		s.removeAttachments(ctx)
 	}
@@ -364,7 +438,7 @@ func (s *Threads) cleanupAttachments(ctx context.Context, startup bool) {
 	if startup {
 		stale = goqu.Or(stale, goqu.C("state").Eq("uploading"))
 	}
-	if _, err := db.Update("attachments").Prepared(true).Set(goqu.Record{"thread_id": nil, "state": "ready"}).Where(stale).Executor().ExecContext(ctx); err != nil {
+	if _, err := db.Update("attachments").Prepared(true).Set(goqu.Record{"thread_id": nil, "agent_instance": nil, "state": "ready"}).Where(stale).Executor().ExecContext(ctx); err != nil {
 		return
 	}
 	s.removeAttachments(ctx)
@@ -379,7 +453,7 @@ func (s *Threads) cleanupAttachments(ctx context.Context, startup bool) {
 func (s *Threads) removeAttachments(ctx context.Context) {
 	db := goqu.New("sqlite3", s.r.store.DB)
 	var ids []string
-	if err := db.From("attachments").Prepared(true).Select("id").Where(goqu.Ex{"thread_id": nil}, goqu.C("state").Neq("uploading")).ScanValsContext(ctx, &ids); err != nil {
+	if err := db.From("attachments").Prepared(true).Select("id").Where(goqu.Ex{"thread_id": nil, "agent_instance": nil}, goqu.C("state").Neq("uploading")).ScanValsContext(ctx, &ids); err != nil {
 		return
 	}
 	if len(ids) == 0 {
@@ -394,7 +468,7 @@ func (s *Threads) removeAttachments(ctx context.Context) {
 		if !attachmentID.MatchString(id) || root.RemoveAll("."+id) != nil || root.RemoveAll(id) != nil {
 			continue
 		}
-		_, _ = db.Delete("attachments").Prepared(true).Where(goqu.Ex{"id": id, "thread_id": nil}).Executor().ExecContext(ctx)
+		_, _ = db.Delete("attachments").Prepared(true).Where(goqu.Ex{"id": id, "thread_id": nil, "agent_instance": nil}).Executor().ExecContext(ctx)
 	}
 }
 
