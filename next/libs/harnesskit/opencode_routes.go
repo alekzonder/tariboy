@@ -39,6 +39,11 @@ func (c Config) openCodeProbe(ctx context.Context, args ...string) ([]byte, erro
 	cmd.Env = append(c.nativeEnv(env), c.Skills.Env...)
 	db := ":memory:"
 	if args[0] == "models" {
+		c.metadataOnly()
+		cmd.Env, err = c.openCodeEnv(cmd.Env)
+		if err != nil {
+			return nil, err
+		}
 		// In-memory mode hides providers configured through native login.
 		dir, err := os.MkdirTemp("", "harnesskit-catalog-")
 		if err != nil {

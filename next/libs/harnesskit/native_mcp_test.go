@@ -320,3 +320,12 @@ func TestClaudeLocalAllowlist(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestOpenCodeModelProbeDisablesNativeMCP(t *testing.T) {
+	c := processFixture(t, "opencode", "session", `printf '%s' "$OPENCODE_CONFIG_CONTENT"`)
+	nativeFile(t, c.CWD+"/opencode.json", `{"mcp":{"docs":{"type":"local","command":["private"]}}}`)
+	raw, err := c.openCodeProbe(t.Context(), "models")
+	if err != nil || !strings.Contains(string(raw), `"enabled":false`) || strings.Contains(string(raw), "private") {
+		t.Fatal(err, string(raw))
+	}
+}

@@ -501,9 +501,7 @@ func (c Config) ReadHistoryWithTitle(ctx context.Context) ([]Event, *string, err
 }
 
 func (c Config) readHistory(ctx context.Context, withTitle bool) ([]Event, *string, error) {
-	c.MCP = nil
-	c.DisabledNativeMCP = nil
-	c.Skills = SkillLaunchConfig{}
+	c.metadataOnly()
 	if c.SessionID == "" {
 		return nil, nil, ErrInvalid
 	}
