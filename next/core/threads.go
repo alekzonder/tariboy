@@ -21,6 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 type ThreadConfig = thread.Config
@@ -135,11 +136,14 @@ func (s *Threads) Create(ctx context.Context, in ThreadConfig) (Thread, error) {
 	return s.CreateWithEnvironment(ctx, in, nil)
 }
 
-func (s *Threads) CreateWithEnvironment(ctx context.Context, in ThreadConfig, change *EnvironmentChange) (Thread, error) {
+func (s *Threads) CreateWithEnvironment(ctx context.Context, in ThreadConfig, change *EnvironmentChange) (t Thread, err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.create")
+	defer func() { end(err) }()
 	if err := s.validate(ctx, &in, true); err != nil {
 		return Thread{}, err
 	}
-	t := Thread{Metadata: thread.Metadata{Config: in, ID: "thread_" + uuid.NewString(), CreatedAt: time.Now().UTC(), Status: "new", Resume: harnesskit.Unknown, History: harnesskit.Unknown}}
+	t = Thread{Metadata: thread.Metadata{Config: in, ID: "thread_" + uuid.NewString(), CreatedAt: time.Now().UTC(), Status: "new", Resume: harnesskit.Unknown, History: harnesskit.Unknown}}
+	s.r.annotate(ctx, attribute.String("thread_id", t.ID))
 	if change != nil {
 		p, err := s.prepareChange(ctx, &t, change)
 		if err != nil {
@@ -148,7 +152,7 @@ func (s *Threads) CreateWithEnvironment(ctx context.Context, in ThreadConfig, ch
 		err = s.saveWithResources(ctx, &t, p)
 		return t, err
 	}
-	err := s.save(ctx, &t)
+	err = s.save(ctx, &t)
 	return t, err
 }
 
@@ -229,14 +233,23 @@ func (s *Threads) acquire(ctx context.Context, id string, op *threadOperation) (
 		if !ok || (!active.history && !op.history) {
 			return nil, harnesskit.ErrBusy
 		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-active.done:
-			if active.history && op.history && active.run == op.run && active.paged == op.paged && active.cursor == op.cursor && !errors.Is(active.err, context.Canceled) {
-				return active, nil
-			}
+		if err := s.waitThread(ctx, "core.thread.history_wait", id, active.done); err != nil {
+			return nil, err
 		}
+		if active.history && op.history && active.run == op.run && active.paged == op.paged && active.cursor == op.cursor && !errors.Is(active.err, context.Canceled) {
+			return active, nil
+		}
+	}
+}
+
+func (s *Threads) waitThread(ctx context.Context, name, id string, done <-chan struct{}) (err error) {
+	ctx, end := s.r.begin(ctx, name, attribute.String("thread_id", id))
+	defer func() { end(err) }()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-done:
+		return nil
 	}
 }
 
@@ -273,13 +286,19 @@ func (s *Threads) withThread(ctx context.Context, id string, refresh bool, fn fu
 			return nil
 		}
 	} else if done, ok := s.refreshing.Load(id); ok {
-		select {
-		case <-done.(chan struct{}):
-		case <-ctx.Done():
-			return ctx.Err()
+		if err := s.waitThread(ctx, "core.thread.refresh_wait", id, done.(chan struct{})); err != nil {
+			return err
 		}
 	}
-	m, err := s.store.Get(ctx, id)
+	readCtx := ctx
+	var end func(error)
+	if !refresh {
+		readCtx, end = s.r.begin(ctx, "core.thread.read", attribute.String("thread_id", id))
+	}
+	m, err := s.store.Get(readCtx, id)
+	if end != nil {
+		end(err)
+	}
 	if err != nil {
 		return err
 	}
@@ -301,9 +320,10 @@ func (s *Threads) withThread(ctx context.Context, id string, refresh bool, fn fu
 func (s *Threads) Update(ctx context.Context, id string, in ThreadConfig) (Thread, error) {
 	return s.update(ctx, id, func(ThreadConfig) ThreadConfig { return in })
 }
-func (s *Threads) update(ctx context.Context, id string, merge func(ThreadConfig) ThreadConfig) (Thread, error) {
-	var updated Thread
-	err := s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+func (s *Threads) update(ctx context.Context, id string, merge func(ThreadConfig) ThreadConfig) (updated Thread, err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.update", attribute.String("thread_id", id))
+	defer func() { end(err) }()
+	err = s.change(ctx, id, func(ctx context.Context, t *Thread) error {
 		if t.Agent != "" {
 			return harnesskit.ErrUnsupported
 		}
@@ -353,12 +373,14 @@ func (s *Threads) SendRequest(ctx context.Context, p ThreadSend) (ThreadSendAck,
 	return s.sendRequest(ctx, p, "", "")
 }
 
-func (s *Threads) sendRequest(ctx context.Context, p ThreadSend, principal, batchID string) (ThreadSendAck, error) {
-	var ack ThreadSendAck
+func (s *Threads) sendRequest(ctx context.Context, p ThreadSend, principal, batchID string) (ack ThreadSendAck, err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.send", attribute.String("thread_id", p.ID))
+	defer func() { end(err) }()
+
 	if p.Text == "" || len(p.ClientRequestID) > 128 {
 		return ack, harnesskit.ErrInvalid
 	}
-	err := s.change(ctx, p.ID, func(ctx context.Context, t *Thread) error {
+	err = s.change(ctx, p.ID, func(ctx context.Context, t *Thread) error {
 		if err := s.checkChange(ctx, *t, &p); err != nil {
 			return err
 		}
@@ -366,6 +388,7 @@ func (s *Threads) sendRequest(ctx context.Context, p ThreadSend, principal, batc
 			return ErrAttachmentConflict
 		}
 		if t.Agent != "" {
+			s.r.annotate(ctx, attribute.String("agent_instance_id", t.AgentInstance), attribute.String("iteration_id", t.IterationID))
 			if err := s.sendAgent(ctx, t, p, principal, batchID); err != nil {
 				return err
 			}
@@ -376,8 +399,13 @@ func (s *Threads) sendRequest(ctx context.Context, p ThreadSend, principal, batc
 			return s.sendProcess(ctx, t, p)
 		}
 		steer := p.RunID != "" || p.RequestID != ""
-		if steer && (t.RunID == "" || p.RunID != t.RunID || p.RequestID == "") {
-			return harnesskit.ErrBusy
+		if steer {
+			s.r.event(ctx, "delivery.steer")
+			if t.RunID == "" || p.RunID != t.RunID || p.RequestID == "" {
+				return harnesskit.ErrBusy
+			}
+		} else {
+			s.r.event(ctx, "delivery.send")
 		}
 		q := shim.SessionRequest{Method: "send", Text: p.Text, ClientRequestID: p.ClientRequestID, RequestID: p.RequestID}
 		if t.SessionID == "" && t.Title == "" && t.NativeTitle == "" {
@@ -396,7 +424,7 @@ func (s *Threads) sendRequest(ctx context.Context, p ThreadSend, principal, batc
 		if batchID != "" {
 			reply, err = s.deliverAttachments(ctx, t, q, principal, batchID, p.Environment)
 		} else if err = s.ensure(ctx, t, p.Environment); err == nil {
-			reply, err = s.target(*t).Call(ctx, q)
+			reply, err = s.deliver(ctx, t, s.target(*t), q)
 		}
 		if err != nil {
 			return err
@@ -407,7 +435,16 @@ func (s *Threads) sendRequest(ctx context.Context, p ThreadSend, principal, batc
 		ack.ClientRequestID = reply.ClientRequestID
 		return nil
 	})
+	if err == nil {
+		s.r.event(ctx, "delivery.accepted")
+	}
 	return ack, err
+}
+
+func (s *Threads) deliver(ctx context.Context, t *Thread, target shim.SessionTarget, q shim.SessionRequest) (reply shim.SessionReply, err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.delivery", attribute.String("thread_id", t.ID), attribute.String("run_id", t.RunID))
+	defer func() { end(err) }()
+	return target.Call(ctx, q)
 }
 
 func (s *Threads) History(ctx context.Context, id string) ([]harnesskit.Event, error) {
@@ -424,7 +461,9 @@ func (s *Threads) HistoryPage(ctx context.Context, id, run, cursor string) (harn
 	return s.readHistory(ctx, id, &threadOperation{history: true, paged: true, run: run, cursor: cursor})
 }
 
-func (s *Threads) readHistory(ctx context.Context, id string, op *threadOperation) (harnesskit.HistoryPage, error) {
+func (s *Threads) readHistory(ctx context.Context, id string, op *threadOperation) (page harnesskit.HistoryPage, err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.history", attribute.String("thread_id", id))
+	defer func() { end(err) }()
 	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	defer context.AfterFunc(s.r.lifetime, cancel)()
@@ -438,7 +477,7 @@ func (s *Threads) readHistory(ctx context.Context, id string, op *threadOperatio
 	}
 	// The socket verifies the run. Release the thread guard before paged I/O
 	// so that a slow read never queues input to a running harness.
-	page := harnesskit.HistoryPage{Events: slices.Clone(active.events), Next: active.next}
+	page = harnesskit.HistoryPage{Events: slices.Clone(active.events), Next: active.next}
 	err = active.err
 	if active.target != nil && err == nil {
 		page, err = active.target.HistoryPage(ctx, active.native)
@@ -561,18 +600,24 @@ func (s *Threads) Watch(ctx context.Context, id, run string, after uint64) (Thre
 	return ThreadBatch{RunID: r.Run, Seq: r.Seq, Gap: gap || r.Gap || err != nil, Events: r.Events}, err
 }
 
-func (s *Threads) Respond(ctx context.Context, id, permission, choice string) error {
+func (s *Threads) Respond(ctx context.Context, id, permission, choice string) (err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.respond", attribute.String("thread_id", id))
+	defer func() { end(err) }()
 	return s.control(ctx, id, shim.SessionRequest{Method: "respond", Permission: permission, Choice: choice})
 }
-func (s *Threads) Cancel(ctx context.Context, id string) error {
+func (s *Threads) Cancel(ctx context.Context, id string) (err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.cancel", attribute.String("thread_id", id))
+	defer func() { end(err) }()
 	return s.control(ctx, id, shim.SessionRequest{Method: "cancel"})
 }
 
 // CancelTurn checks the observed turn under the same guard as Send.
-func (s *Threads) CancelTurn(ctx context.Context, id, run, request string) error {
+func (s *Threads) CancelTurn(ctx context.Context, id, run, request string) (err error) {
 	if run == "" && request == "" {
 		return s.Cancel(ctx, id)
 	}
+	ctx, end := s.r.begin(ctx, "core.thread.cancel", attribute.String("thread_id", id))
+	defer func() { end(err) }()
 	return s.change(ctx, id, func(ctx context.Context, t *Thread) error {
 		if t.Agent != "" && run != "" && run == t.RunID && request == "" {
 			return s.r.Iterations.Cancel(ctx, t.IterationID)
@@ -597,13 +642,21 @@ func (s *Threads) CancelTurn(ctx context.Context, id, run, request string) error
 	})
 }
 
-func (s *Threads) Unload(ctx context.Context, id string) error {
+func (s *Threads) Unload(ctx context.Context, id string) (err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.unload", attribute.String("thread_id", id))
+	defer func() { end(err) }()
 	return s.control(ctx, id, shim.SessionRequest{Method: "unload"})
 }
 
 var errArchived = errors.New("restore the archived thread first")
 
-func (s *Threads) SetArchived(ctx context.Context, id string, archived bool) error {
+func (s *Threads) SetArchived(ctx context.Context, id string, archived bool) (err error) {
+	name := "core.thread.restore"
+	if archived {
+		name = "core.thread.archive"
+	}
+	ctx, end := s.r.begin(ctx, name, attribute.String("thread_id", id))
+	defer func() { end(err) }()
 	return s.change(ctx, id, func(ctx context.Context, t *Thread) error {
 		if t.Agent != "" {
 			// Reservation and removal of agent threads use the runtime lock.
@@ -645,7 +698,9 @@ func (s *Threads) SetArchived(ctx context.Context, id string, archived bool) err
 	})
 }
 
-func (s *Threads) Remove(ctx context.Context, id string) error {
+func (s *Threads) Remove(ctx context.Context, id string) (err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.remove", attribute.String("thread_id", id))
+	defer func() { end(err) }()
 	return s.control(ctx, id, shim.SessionRequest{Method: "remove"})
 }
 func (s *Threads) control(ctx context.Context, id string, q shim.SessionRequest) error {

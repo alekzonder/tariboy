@@ -30,7 +30,9 @@ func (r *Runtime) agentDir(name string) string { return filepath.Join(r.opts.Bas
 func (s *Agents) Get(ctx context.Context, name string) (Agent, error) { return s.store.Get(ctx, name) }
 func (s *Agents) List(ctx context.Context) ([]Agent, error)           { return s.store.List(ctx) }
 
-func (s *Agents) Create(ctx context.Context, c AgentConfig) (Agent, error) {
+func (s *Agents) Create(ctx context.Context, c AgentConfig) (_ Agent, err error) {
+	ctx, end := s.r.begin(ctx, "core.agent.create")
+	defer func() { end(err) }()
 	if c.ExecutionMode == "" && !c.Interactive {
 		c.ExecutionMode = harnesskit.DefaultExecutionMode(c.Harness)
 	}
@@ -41,7 +43,9 @@ func (s *Agents) Create(ctx context.Context, c AgentConfig) (Agent, error) {
 // immediately. It keeps the pinned image
 // until the reference changes or Assign explicitly resolves it again.
 // An omitted mode keeps the current mode unless Interactive selects tmux.
-func (s *Agents) Update(ctx context.Context, c AgentConfig) (Agent, error) {
+func (s *Agents) Update(ctx context.Context, c AgentConfig) (_ Agent, err error) {
+	ctx, end := s.r.begin(ctx, "core.agent.update")
+	defer func() { end(err) }()
 	return s.configure(ctx, c, false)
 }
 
@@ -189,7 +193,9 @@ func (s *Agents) pin(a *Agent) error {
 	return nil
 }
 
-func (s *Agents) Assign(ctx context.Context, name, ref string) (Agent, error) {
+func (s *Agents) Assign(ctx context.Context, name, ref string) (_ Agent, err error) {
+	ctx, end := s.r.begin(ctx, "core.agent.assign")
+	defer func() { end(err) }()
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	a, err := s.Get(ctx, name)
@@ -270,7 +276,9 @@ func (s *Agents) appendEvent(ctx context.Context, tx *sql.Tx, kind, name string)
 	}{name})
 }
 
-func (s *Agents) Start(ctx context.Context, name string) error {
+func (s *Agents) Start(ctx context.Context, name string) (err error) {
+	ctx, end := s.r.begin(ctx, "core.agent.start")
+	defer func() { end(err) }()
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	a, err := s.Get(ctx, name)
@@ -287,7 +295,9 @@ func (s *Agents) Start(ctx context.Context, name string) error {
 	return s.change(ctx, "started", a, agent.Save)
 }
 
-func (s *Agents) Stop(ctx context.Context, name string) error {
+func (s *Agents) Stop(ctx context.Context, name string) (err error) {
+	ctx, end := s.r.begin(ctx, "core.agent.stop")
+	defer func() { end(err) }()
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	a, err := s.Get(ctx, name)
@@ -315,7 +325,9 @@ func (s *Agents) ListPage(ctx context.Context, after string) ([]Agent, error) {
 
 var errReset = errors.New("reset the agent session before continuing")
 
-func (s *Agents) ResetSession(ctx context.Context, name string) error {
+func (s *Agents) ResetSession(ctx context.Context, name string) (err error) {
+	ctx, end := s.r.begin(ctx, "core.agent.reset")
+	defer func() { end(err) }()
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	a, err := s.Get(ctx, name)

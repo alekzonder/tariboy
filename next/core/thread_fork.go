@@ -11,6 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // Fork creates a separate native context. Only an agent fork also starts an iteration.
@@ -19,9 +20,10 @@ func (s *Threads) Fork(ctx context.Context, id, prompt string) (Thread, error) {
 }
 
 // ForkWithAttachments consumes staged files only in the new agent thread.
-func (s *Threads) ForkWithAttachments(ctx context.Context, id, prompt string, file AgentAttachment) (Thread, error) {
-	var result Thread
-	err := s.change(ctx, id, func(ctx context.Context, source *Thread) error {
+func (s *Threads) ForkWithAttachments(ctx context.Context, id, prompt string, file AgentAttachment) (result Thread, err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.fork", attribute.String("thread_id", id))
+	defer func() { end(err) }()
+	err = s.change(ctx, id, func(ctx context.Context, source *Thread) error {
 		if source.process() || source.SessionID == "" || source.Status == "lost" {
 			return harnesskit.ErrUnsupported
 		}

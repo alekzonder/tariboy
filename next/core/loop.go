@@ -12,6 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/iteration"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 func (r *Runtime) run(ctx context.Context) {
@@ -79,7 +80,12 @@ func (s *Iterations) tick(ctx context.Context, a Agent) error {
 	return err
 }
 
-func (threads *Threads) observeAgent(ctx context.Context, t Thread, active, recovering bool) error {
+func (threads *Threads) observeAgent(ctx context.Context, t Thread, active, recovering bool) (err error) {
+	if recovering {
+		var end func(error)
+		ctx, end = threads.r.begin(ctx, "core.iteration.recover", attribute.String("iteration_id", t.IterationID), attribute.String("thread_id", t.ID), attribute.String("agent_instance_id", t.AgentInstance))
+		defer func() { end(err) }()
+	}
 	s := threads.r.Iterations
 	it, err := s.Get(ctx, t.IterationID)
 	if err != nil {
@@ -112,7 +118,9 @@ func (threads *Threads) observeAgent(ctx context.Context, t Thread, active, reco
 	return s.finish(ctx, it)
 }
 
-func (s *Iterations) finish(ctx context.Context, it Iteration) error {
+func (s *Iterations) finish(ctx context.Context, it Iteration) (err error) {
+	ctx, end := s.r.begin(ctx, "core.iteration.finish", attribute.String("iteration_id", it.ID), attribute.String("thread_id", it.ThreadID), attribute.String("iteration_status", it.Status))
+	defer func() { end(err) }()
 	if err := s.change(ctx, "finished", &it, func(tx *sql.Tx) (bool, error) {
 		if len(it.Letters) > 0 {
 			if err := s.r.Mail.store.FinishDelivery(ctx, tx, it.ID, it.EndedAt, it.Status != "completed"); err != nil {
@@ -136,6 +144,23 @@ func (s *Iterations) finish(ctx context.Context, it Iteration) error {
 
 var errNoMail = errors.New("no mail pending")
 
+func (s *Iterations) claimMail(ctx context.Context, tx *sql.Tx, a Agent, it *Iteration) error {
+	if slices.Contains(a.Capabilities, "mail") {
+		ids, err := s.r.Mail.store.Claim(ctx, tx, "agent:"+a.Name, it.ID, time.Now())
+		if err != nil {
+			return err
+		}
+		it.Letters = ids
+	}
+	if len(it.Letters) == 0 && it.Trigger == "mail" {
+		return errNoMail
+	}
+	if len(it.Letters) > 0 && it.Trigger != "manual" {
+		it.Trigger = "mail"
+	}
+	return nil
+}
+
 func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions string) (Iteration, error) {
 	return s.r.Threads.launchAgent(ctx, a, trigger, instructions, Thread{}, nil, AgentAttachment{})
 }
@@ -158,42 +183,59 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 	it.ID = "iter_" + uuid.NewString()
 	var plan *resourcePlan
 	var batch AttachmentBatch
-	err := s.change(ctx, "started", &it, func(tx *sql.Tx) (bool, error) {
-		if slices.Contains(a.Capabilities, "mail") {
-			ids, err := s.r.Mail.store.Claim(ctx, tx, "agent:"+a.Name, it.ID, time.Now())
-			if err != nil {
-				return false, err
-			}
-			it.Letters = ids
+	// Mail polls learn whether there is work only inside the reservation transaction.
+	started := time.Now()
+	reserveCtx := ctx
+	var endSchedule, endReserve func(error)
+	beginReservation := func() {
+		if trigger != "manual" {
+			ctx, endSchedule = s.r.beginAt(ctx, started, "core.iteration.schedule", attribute.String("iteration_id", it.ID), attribute.String("trigger", it.Trigger))
 		}
-		if len(it.Letters) == 0 && trigger == "mail" {
-			return false, errNoMail
+		reserveCtx, endReserve = s.r.beginAt(ctx, started, "core.iteration.reserve", attribute.String("iteration_id", it.ID))
+	}
+	if trigger != "mail" {
+		beginReservation()
+	}
+	err := s.change(reserveCtx, "started", &it, func(tx *sql.Tx) (bool, error) {
+		if err := s.claimMail(reserveCtx, tx, a, &it); err != nil {
+			return false, err
 		}
-		if len(it.Letters) > 0 && trigger != "manual" {
-			it.Trigger = "mail"
+		if endReserve == nil {
+			beginReservation()
 		}
 		it.StartedAt = time.Now().UTC()
 		var err error
-		plan, err = threads.reserve(ctx, tx, a, &it, source.ID, change)
+		plan, err = threads.reserve(reserveCtx, tx, a, &it, source.ID, change)
 		if err != nil {
 			return false, err
 		}
 		if file.BatchID != "" {
-			batch, err = threads.pinAgentAttachments(ctx, tx, it, instructions, file)
+			batch, err = threads.pinAgentAttachments(reserveCtx, tx, it, instructions, file)
 			if err != nil {
 				return false, err
 			}
 		}
-		return false, iteration.Insert(ctx, tx, it)
+		return false, iteration.Insert(reserveCtx, tx, it)
 	})
 	if errors.Is(err, errNoMail) {
 		return Iteration{}, nil
+	}
+	if endReserve == nil {
+		beginReservation()
+	}
+	s.r.annotate(reserveCtx, attribute.String("trigger", it.Trigger), attribute.Int("count", len(it.Letters)))
+	endReserve(err)
+	if endSchedule != nil {
+		s.r.annotate(ctx, attribute.String("trigger", it.Trigger))
+		defer func() { endSchedule(err) }()
 	}
 	if err != nil {
 		return Iteration{}, err
 	}
 	s.coreLog(it, "started")
-	spec, err := threads.prepareAgent(ctx, a, it.ID, batch)
+	prepareCtx, endPrepare := s.r.begin(ctx, "core.iteration.prepare", attribute.String("iteration_id", it.ID), attribute.String("thread_id", it.ThreadID))
+	spec, err := threads.prepareAgent(prepareCtx, a, it.ID, batch)
+	endPrepare(err)
 	if err == nil {
 		spec.Env = append(spec.Env, "TARIBOY_THREAD_ID="+it.ThreadID)
 		spec.SessionID = it.SessionID
@@ -206,7 +248,9 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 			}
 			spec.Prompt += "\n" + instructions
 		}
-		err = execution.Launch(ctx, spec)
+		launchCtx, endLaunch := s.r.begin(ctx, "core.iteration.launch", attribute.String("iteration_id", it.ID), attribute.String("thread_id", it.ThreadID))
+		err = execution.Launch(launchCtx, spec)
+		endLaunch(err)
 	}
 	if err != nil {
 		// Launch returns errors only before handing the prompt to a running shim.
@@ -216,10 +260,11 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 		it.Status, it.Reason, it.ExitCode, it.EndedAt = "failed", "launch failed", -1, time.Now().UTC()
 		// Host preparation errors may contain secrets. Only the caller of
 		// a manual launch receives them. finish logs the public outcome.
+		publicErr := err
 		if trigger != "manual" {
-			err = nil
+			publicErr = nil
 		}
-		return it, errors.Join(err, s.finish(context.WithoutCancel(ctx), it))
+		return it, errors.Join(publicErr, s.finish(context.WithoutCancel(ctx), it))
 	}
 	return it, nil
 }

@@ -13,7 +13,9 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/thread"
 )
 
-func (s *Agents) Remove(ctx context.Context, name string) error {
+func (s *Agents) Remove(ctx context.Context, name string) (err error) {
+	ctx, end := s.r.begin(ctx, "core.agent.remove")
+	defer func() { end(err) }()
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	if !agent.Valid(name) {

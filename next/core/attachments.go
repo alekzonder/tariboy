@@ -405,7 +405,7 @@ func (s *Threads) deliverAttachments(ctx context.Context, t *Thread, q shim.Sess
 			return reply, ErrAttachmentConflict
 		}
 	}
-	reply, err = target.Call(ctx, q)
+	reply, err = s.deliver(ctx, t, target, q)
 	// Preserve a new pin across any ambiguous write. Already used batches always stay pinned.
 	if ready && attachmentNotWritten(err) {
 		_, undoErr := update.Set(goqu.Record{"state": "ready"}).Executor().ExecContext(context.WithoutCancel(ctx))

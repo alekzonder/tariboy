@@ -12,6 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/iteration"
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 type Iteration = iteration.Iteration
@@ -76,7 +77,9 @@ type AgentAttachment struct {
 }
 
 // StartAgent guards an explicit new conversation against competing session changes.
-func (s *Iterations) StartAgent(ctx context.Context, name, prompt, threadID string, change *EnvironmentChange, newThread bool, file AgentAttachment) (Iteration, error) {
+func (s *Iterations) StartAgent(ctx context.Context, name, prompt, threadID string, change *EnvironmentChange, newThread bool, file AgentAttachment) (_ Iteration, err error) {
+	ctx, end := s.r.begin(ctx, "core.iteration.start", attribute.String("trigger", "manual"))
+	defer func() { end(err) }()
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	if s.r.loopDone == nil || s.r.lifetime.Err() != nil {
@@ -106,10 +109,16 @@ func (s *Iterations) StartAgent(ctx context.Context, name, prompt, threadID stri
 		// Clear only the proposed launch. Confirmed delivery changes the durable binding.
 		a.SessionID, a.CurrentThreadID = "", ""
 	}
-	return s.r.Threads.launchAgent(ctx, a, "manual", prompt, Thread{}, change, file)
+	it, err := s.r.Threads.launchAgent(ctx, a, "manual", prompt, Thread{}, change, file)
+	if it.ID != "" {
+		s.r.annotate(ctx, attribute.String("iteration_id", it.ID))
+	}
+	return it, err
 }
 
-func (s *Iterations) Cancel(ctx context.Context, id string) error {
+func (s *Iterations) Cancel(ctx context.Context, id string) (err error) {
+	ctx, end := s.r.begin(ctx, "core.iteration.cancel", attribute.String("iteration_id", id))
+	defer func() { end(err) }()
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	it, err := s.Get(ctx, id)

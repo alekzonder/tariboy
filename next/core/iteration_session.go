@@ -18,9 +18,12 @@ import (
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"go.opentelemetry.io/otel/attribute"
 )
 
-func (s *Iterations) Send(ctx context.Context, id, text string) error {
+func (s *Iterations) Send(ctx context.Context, id, text string) (err error) {
+	ctx, end := s.r.begin(ctx, "core.iteration.send", attribute.String("iteration_id", id))
+	defer func() { end(err) }()
 	it, err := s.Get(ctx, id)
 	if err != nil {
 		return err
@@ -37,12 +40,19 @@ func (s *Iterations) Send(ctx context.Context, id, text string) error {
 			return err
 		}
 	}
+	if spec.Features().Session {
+		var finish func(error)
+		ctx, finish = s.r.begin(ctx, "core.iteration.steer", attribute.String("iteration_id", it.ID), attribute.String("thread_id", it.ThreadID))
+		defer func() { finish(err) }()
+	}
 	return execution.Send(ctx, spec, text)
 }
 
 // A running row can precede both the socket and the first turn. Only poll
 // status during startup, never replay a write with an uncertain result.
-func (s *Iterations) waitForTurn(ctx context.Context, id string, target shim.SessionTarget) error {
+func (s *Iterations) waitForTurn(ctx context.Context, id string, target shim.SessionTarget) (err error) {
+	ctx, end := s.r.begin(ctx, "core.iteration.wait", attribute.String("iteration_id", id))
+	defer func() { end(err) }()
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(50 * time.Millisecond)
@@ -80,7 +90,9 @@ func (s *Iterations) Screen(ctx context.Context, id string) (string, error) {
 }
 
 // SendKeys writes ordered text or named keys without adding Enter.
-func (s *Iterations) SendKeys(ctx context.Context, id string, items []harnesskit.KeyItem) error {
+func (s *Iterations) SendKeys(ctx context.Context, id string, items []harnesskit.KeyItem) (err error) {
+	ctx, end := s.r.begin(ctx, "core.iteration.send_keys", attribute.String("iteration_id", id))
+	defer func() { end(err) }()
 	spec, err := s.live(ctx, id)
 	if err != nil {
 		return err
@@ -132,8 +144,10 @@ func (out IterationOutput) bounded() (IterationOutput, error) {
 }
 
 // Respond answers one live approval using the iteration's original shim.
-func (s *Iterations) Respond(ctx context.Context, id, permission, choice string) error {
-	_, _, err := s.sessionCall(ctx, id, shim.SessionRequest{Method: "respond", Permission: permission, Choice: choice})
+func (s *Iterations) Respond(ctx context.Context, id, permission, choice string) (err error) {
+	ctx, end := s.r.begin(ctx, "core.iteration.respond", attribute.String("iteration_id", id))
+	defer func() { end(err) }()
+	_, _, err = s.sessionCall(ctx, id, shim.SessionRequest{Method: "respond", Permission: permission, Choice: choice})
 	return err
 }
 
@@ -187,7 +201,9 @@ func (s *Iterations) History(ctx context.Context, id string) (IterationHistory, 
 	return s.history(ctx, id, nil)
 }
 
-func (s *Iterations) history(ctx context.Context, id string, thread *threadOperation) (IterationHistory, error) {
+func (s *Iterations) history(ctx context.Context, id string, thread *threadOperation) (_ IterationHistory, err error) {
+	ctx, end := s.r.begin(ctx, "core.iteration.history", attribute.String("iteration_id", id))
+	defer func() { end(err) }()
 	var out IterationHistory
 	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
