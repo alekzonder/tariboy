@@ -34,7 +34,7 @@ cp -R "$root/scripts/testdata/echo-host/." .
 go mod init example.com/host
 repo=github.com/alekzonder/tariboy/next
 go mod edit -replace "$repo=$root" -require "$repo@v0.0.0"
-for mod in core modules/echo libs/harnesskit libs/operationkit libs/commandkit libs/diagnostickit libs/imagekit libs/mailkit libs/rpckit libs/moduleproto; do
+for mod in core modules/echo libs/resourcekit libs/skillkit libs/harnesskit libs/operationkit libs/commandkit libs/diagnostickit libs/imagekit libs/mailkit libs/rpckit libs/moduleproto; do
     go mod edit -replace "$repo/$mod=$root/$mod"
 done
 go mod edit -require "$repo/core@v0.0.0" -require "$repo/modules/echo@v0.0.0"

@@ -174,9 +174,7 @@ func (s *Session) HistoryPage(ctx context.Context, cursor string) (HistoryPage, 
 
 // ReadHistoryPage reads an offline session without submitting a prompt.
 func (c Config) ReadHistoryPage(ctx context.Context, cursor string) (HistoryPage, *string, error) {
-	c.MCP = nil
-	c.DisabledNativeMCP = nil
-	c.Skills = SkillLaunchConfig{}
+	c.metadataOnly()
 	if c.SessionID == "" || len(cursor) > maxHistoryCursor {
 		return HistoryPage{}, nil, ErrInvalid
 	}

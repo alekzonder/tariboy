@@ -14,9 +14,7 @@ func Discover(ctx context.Context, c Config) (Capabilities, error) {
 		return caps, err
 	}
 	c.SessionID, c.ForkSessionID = "", ""
-	c.MCP = nil
-	c.DisabledNativeMCP = nil
-	c.Skills = SkillLaunchConfig{}
+	c.metadataOnly()
 	if err = c.validate(caps); err != nil {
 		return caps, err
 	}
@@ -117,7 +115,12 @@ func codexModels(ctx context.Context, s *Session, c *Capabilities) error {
 
 func openCodeModels(ctx context.Context, c Config, bin string, caps *Capabilities) error {
 	cmd := probeCommand(ctx, bin, "models", "--standalone")
-	cmd.Dir, cmd.Env = c.CWD, c.environment()
+	cmd.Dir = c.CWD
+	env, err := c.openCodeEnv(c.environment())
+	if err != nil {
+		return err
+	}
+	cmd.Env = env
 	out, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
 		return ErrClosed

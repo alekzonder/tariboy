@@ -209,3 +209,15 @@ func (c Config) codexExclusions(args []string) []string {
 	}
 	return args
 }
+
+// OpenCode can start profile servers even for a models query.
+func (c *Config) metadataOnly() {
+	c.MCP = nil
+	c.Skills = SkillLaunchConfig{}
+	c.DisabledNativeMCP = nil
+	for _, s := range c.nativeServers() {
+		if s.Status == "native" {
+			c.DisabledNativeMCP = append(c.DisabledNativeMCP, s.Name)
+		}
+	}
+}
