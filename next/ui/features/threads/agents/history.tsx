@@ -1,3 +1,5 @@
+import { Check } from "lucide-react";
+import { threadList } from "../api";
 import { createContext, useState } from "react";
 import {
   Button,
@@ -5,10 +7,14 @@ import {
   Journal,
   ListItem,
   Skeleton,
+  ThreadPagination,
   ValidationMessage,
 } from "@tariboy/design-system";
 import { useQuery, useWatch } from "@tariboy/ui-sdk";
-import type { CoreIterationGetResult as Iteration } from "@tariboy/core-client";
+import type {
+  CoreThreadGetResult as Thread,
+  CoreIterationGetResult as Iteration,
+} from "@tariboy/core-client";
 import { Item } from "../conversation";
 import {
   iterationGet,
@@ -42,13 +48,12 @@ function Logs({ serverId, id }: Target) {
   );
 }
 
-function Details({ serverId, id }: Target) {
-  const { data: run, error } = useWatch(iterationGet, { id }, { serverId });
-  if (error) return <ValidationMessage>{error.message}</ValidationMessage>;
-  if (!run) return <Skeleton label="Loading iteration…" />;
+function Details({ run }: { run: Iteration }) {
   return (
     <Info
       rows={{
+        Run: run.id,
+        Thread: run.thread_id ?? "—",
         Status: run.status,
         Trigger: run.trigger,
         Started: run.started_at,
@@ -69,91 +74,158 @@ function Details({ serverId, id }: Target) {
   );
 }
 
-export function AgentHistory({
+const size = 6;
+export function shortId(id: string) {
+  return id.replace(/^(thread|iter)_/, "").slice(0, 8);
+}
+function timestamp(stamp: string) {
+  return /^\d{4}-\d{2}-\d{2}T/.test(stamp)
+    ? new Date(stamp).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : stamp;
+}
+
+export function threadName(t: Thread) {
+  return (
+    t.native_title ||
+    (t.title !== t.agent && t.title) ||
+    "Thread " + shortId(t.id)
+  );
+}
+
+export function HistoryList({
   serverId,
   name,
+  cursor,
+  move,
   selected,
   select,
-  latest,
+  runs = false,
 }: {
   serverId: string;
   name: string;
+  cursor: string[];
+  move: (ids: string[]) => void;
   selected?: string;
-  select: (id?: string) => void;
-  latest?: string;
+  select: (id: string) => void;
+  runs?: boolean;
 }) {
-  const [tab, change] = useState("Iterations");
-  const [cursors, page] = useState<string[]>([]);
-  const after = cursors.at(-1);
-  const { data, error, isLoading } = useWatch(
-    iterationList,
-    after ? { name, after } : { name },
+  const after = cursor.at(-1);
+  const threads = useWatch(
+    threadList,
+    { agent: name, scope: "all", before: runs ? undefined : after },
     { serverId },
   );
-  const last = data?.at(-1)?.id;
-  const current = latest ?? (!after ? data?.[0]?.id : undefined);
-  const id = selected ?? current;
+  const iterations = useWatch(
+    iterationList,
+    { name, after },
+    { serverId: runs ? serverId : "" },
+  );
+  const { data, error, isLoading } = runs ? iterations : threads;
+  const items = (data ?? []).filter((t) => t.agent === name);
+  const page = cursor.length;
+  function title(id: string) {
+    const t = threads.data?.find((t) => t.agent === name && t.id === id);
+    return t ? threadName(t) : "Thread " + shortId(id);
+  }
+  const rows = items.slice(0, size);
+  const last = rows.at(-1);
   return (
-    <div className="agent-history">
-      <div className="agent-tabs">
-        {["Iterations", "Details", "Logs"].map((t) => (
-          <Button
-            key={t}
-            aria-pressed={tab === t}
-            disabled={!id && t !== "Iterations"}
-            onClick={() => change(t)}
+    <div className="agent-thread-pages">
+      <div key={page} className="agent-history">
+        {error && (
+          <ValidationMessage>
+            Could not load history. {error.message}
+          </ValidationMessage>
+        )}
+        {isLoading && <Skeleton label="Loading history…" />}
+        {!error && !isLoading && !items.length && (
+          <p>
+            {page
+              ? "No older entries."
+              : runs
+                ? "No runs yet."
+                : "No threads yet."}
+          </p>
+        )}
+        {rows.map((item) => (
+          <ListItem
+            key={item.id}
+            active={item.id === selected}
+            onClick={() => select(item.id)}
           >
-            {t}
-          </Button>
+            {"trigger" in item ? (
+              <>
+                <strong title={item.id}>
+                  #{shortId(item.id)} · {item.trigger}
+                </strong>
+                <span>{item.status}</span>
+                <small>
+                  {timestamp(item.started_at)}
+                  {item.thread_id && " · " + title(item.thread_id)}
+                </small>
+              </>
+            ) : (
+              <>
+                <strong>{threadName(item)}</strong>
+                {item.id === selected && <Check aria-hidden />}
+                <small>
+                  {timestamp(item.updated_at)} · {item.status}
+                </small>
+              </>
+            )}
+          </ListItem>
         ))}
       </div>
-      {tab === "Iterations" ? (
-        <>
-          {error && (
-            <ValidationMessage>
-              Could not load history. {error.message}
-            </ValidationMessage>
-          )}
-          {isLoading && <Skeleton label="Loading iterations…" />}
-          {after && (
-            <Button onClick={() => page(cursors.slice(0, -1))}>
-              Newer iterations
-            </Button>
-          )}
-          {data?.map((run) => (
-            <ListItem
-              key={run.id}
-              active={run.id === id}
-              onClick={() => select(run.id === current ? undefined : run.id)}
-            >
-              <strong>#{run.id}</strong> <span>{run.status}</span>
-              <small>
-                {run.trigger} · {run.started_at}
-              </small>
-            </ListItem>
-          ))}
-          {!data?.length && !error && !isLoading && (
-            <p>{after ? "No older iterations." : "No iterations yet."}</p>
-          )}
-          {last && (
-            <Button onClick={() => page([...cursors, last])}>
-              Older iterations
-            </Button>
-          )}
-        </>
-      ) : (
-        id && (
-          <>
-            <strong>Iteration #{id}</strong>
-            {tab === "Details" ? (
-              <Details serverId={serverId} id={id} />
-            ) : (
-              <Logs serverId={serverId} id={id} />
-            )}
-          </>
-        )
-      )}
+      <ThreadPagination
+        label={runs ? "Run pages" : "Thread pages"}
+        page={page}
+        count={page + Math.max(1, Math.ceil(items.length / size))}
+        more={items.length === 100}
+        change={(step) => {
+          if (step < 0) move(cursor.slice(0, -1));
+          else if (last) move([...cursor, last.id]);
+        }}
+      />
     </div>
+  );
+}
+
+export function RunDetails({
+  serverId,
+  id,
+  name,
+  logs,
+  history,
+  view,
+  toggle,
+}: Target & {
+  name: string;
+  logs: boolean;
+  history: () => void;
+  view: (id: string) => void;
+  toggle: () => void;
+}) {
+  const { data: run, error } = useWatch(iterationGet, { id }, { serverId });
+  if (error) return <ValidationMessage>{error.message}</ValidationMessage>;
+  if (!run) return <Skeleton label="Loading run…" />;
+  if (run.agent !== name || run.id !== id)
+    return <ValidationMessage>Run unavailable.</ValidationMessage>;
+  return (
+    <>
+      {logs ? <Logs serverId={serverId} id={id} /> : <Details run={run} />}
+      <div className="run-links">
+        <Button onClick={history}>Run history</Button>
+        <Button onClick={toggle}>{logs ? "Run details" : "View logs"}</Button>
+        {run.thread_id && (
+          <Button variant="outlined" onClick={() => view(run.thread_id!)}>
+            Open thread
+          </Button>
+        )}
+      </div>
+    </>
   );
 }
 

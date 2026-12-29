@@ -1,7 +1,15 @@
+import {
+  Button,
+  IconButton,
+  Info,
+  ActionsMenu,
+  Panel,
+  ListItem,
+} from "@tariboy/design-system";
+import { CalendarClock, Settings2, History } from "lucide-react";
+import { serverName, useServers, useMutation } from "@tariboy/ui-sdk";
 import type { CoreIterationStartParams } from "@tariboy/core-client";
 import { useRef, useState } from "react";
-import { Button, Info, Panel } from "@tariboy/design-system";
-import { useMutation } from "@tariboy/ui-sdk";
 import { RpcError } from "@tariboy/client";
 import { rejected } from "../delivery";
 import {
@@ -10,6 +18,7 @@ import {
   agentStop,
   iterationCancel,
   iterationStart,
+  threadFork,
 } from "./api";
 import { resetReason, type AgentRow } from "./activity";
 
@@ -19,6 +28,7 @@ export function useAgentActions(
 ) {
   const target = { serverId };
   const start = useMutation(iterationStart, target);
+  const fork = useMutation(threadFork, target);
   const cancel = useMutation(iterationCancel, target);
   const enable = useMutation(agentStart, target);
   const stop = useMutation(agentStop, target);
@@ -30,6 +40,7 @@ export function useAgentActions(
   const blocked =
     stale ||
     start.isPending ||
+    fork.isPending ||
     cancel.isPending ||
     enable.isPending ||
     stop.isPending ||
@@ -71,6 +82,11 @@ export function useAgentActions(
           }),
         );
     },
+    fork: (id: string, prompt: string) => {
+      if (!running && !conflict && prompt)
+        return execute(() => fork.mutate({ id, prompt }));
+    },
+    stop: () => execute(() => stop.mutate({ name })),
     cancel: () => {
       if (running) void execute(() => cancel.mutate({ id: latest.id }));
     },
@@ -87,68 +103,134 @@ export function useAgentActions(
 export function AgentControls({
   row,
   actions,
+  settings,
+  reset,
+  history,
+  logs,
+  saved,
+  disabled,
 }: {
   row: AgentRow;
   actions: ReturnType<typeof useAgentActions>;
+  settings: () => void;
+  reset: () => void;
+  history: () => void;
+  logs?: () => void;
+  saved?: () => void;
+  disabled: boolean;
 }) {
-  const { agent } = row.value;
-  const [dialog, open] = useState<"Automatic runs" | "Reset session">();
+  const { agent, latest } = row.value;
+  const server = serverName(useServers(), row.serverId);
+  const { blocked, running, conflict } = actions;
+  const [dialog, open] = useState<
+    "Automatic runs" | "Agent details" | "Stop agent"
+  >();
+  const menu = useRef<HTMLDivElement>(null);
+  function invoke(action: () => void) {
+    menu.current?.hidePopover?.();
+    open(undefined);
+    action();
+  }
   const close = () => open(undefined);
-  const { blocked, running } = actions;
+  const seconds = agent.interval_seconds;
+  const triggers = [
+    agent.capabilities?.includes("mail") ? "Mail" : "",
+    seconds
+      ? "Every " + (seconds % 60 ? seconds + " s" : seconds / 60 + " min")
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const automatic = agent.running ? triggers || "Auto on" : "Manual only";
   return (
     <>
-      <Button disabled={blocked} onClick={() => open("Automatic runs")}>
-        {agent.running ? "Auto on" : "Manual"}
+      <Button
+        className="auto-rule"
+        disabled={blocked}
+        aria-label={"Automatic runs: " + automatic}
+        title={automatic}
+        onClick={() => open("Automatic runs")}
+      >
+        <CalendarClock aria-hidden />
+        <span>{automatic}</span>
       </Button>
-      {running && (
-        <Button variant="outlined" disabled={blocked} onClick={actions.cancel}>
-          Cancel iteration
-        </Button>
-      )}
-      {!running &&
-        (agent.reset_required ||
-          agent.current_thread_id ||
-          agent.saved_session ||
-          agent.session_id) && (
-          <Button disabled={blocked} onClick={() => open("Reset session")}>
-            Reset session
-          </Button>
+      <IconButton
+        icon={Settings2}
+        disabled={row.stale}
+        label="Agent settings"
+        onClick={settings}
+      />
+      <ActionsMenu menu={menu}>
+        {saved && (
+          <ListItem disabled={disabled} onClick={() => invoke(saved)}>
+            Run with saved instructions
+          </ListItem>
         )}
+        <ListItem onClick={() => invoke(() => open("Agent details"))}>
+          Agent details
+        </ListItem>
+        {latest && (
+          <>
+            <hr />
+            <ListItem onClick={() => invoke(history)}>
+              <History aria-hidden />
+              Run history
+            </ListItem>
+          </>
+        )}
+        {logs && <ListItem onClick={() => invoke(logs)}>View logs</ListItem>}
+        {running && (
+          <ListItem disabled={blocked} onClick={() => invoke(actions.cancel)}>
+            Cancel iteration
+          </ListItem>
+        )}
+        {!running &&
+          !conflict &&
+          (agent.current_thread_id ||
+            agent.session_id ||
+            agent.saved_session) && (
+            <ListItem disabled={blocked} onClick={() => invoke(reset)}>
+              Reset session
+            </ListItem>
+          )}
+        {(running || agent.running) && (
+          <ListItem
+            disabled={blocked}
+            danger
+            onClick={() => invoke(() => open("Stop agent"))}
+          >
+            Stop agent
+          </ListItem>
+        )}
+      </ActionsMenu>
       {dialog && (
         <Panel title={dialog} close={close}>
-          {dialog === "Reset session" ? (
-            <>
-              <p>
-                Start a new conversation and disable automatic runs? Previous
-                iterations will stay available.
-              </p>
-              <Button
-                variant="action"
-                disabled={blocked || running}
-                onClick={() => {
-                  void actions.reset();
-                  close();
-                }}
-              >
-                Reset session
-              </Button>
-            </>
-          ) : (
+          {dialog === "Agent details" ? (
+            <Info
+              rows={{
+                Agent: agent.name,
+                Server: server,
+                Image: agent.image,
+                Harness: agent.harness,
+                Model: agent.model || "Default",
+                Directory: agent.cwd || "Default",
+                Session: agent.session_policy || "fresh",
+                Permissions: agent.permission_mode || "Default",
+              }}
+            />
+          ) : dialog === "Automatic runs" ? (
             <>
               <Info
                 rows={{
-                  Schedule: agent.interval_seconds
-                    ? "Every " + agent.interval_seconds + " seconds"
-                    : "Off",
+                  Status: agent.running ? "Enabled" : "Disabled",
+                  Triggers: triggers || "None",
                 }}
               />
+              <Button onClick={() => invoke(settings)}>Edit rules</Button>
               <Button
                 variant="action"
-                disabled={blocked || (!agent.running && !!actions.conflict)}
-                onClick={() => {
-                  void actions.automatic();
-                  close();
-                }}
+                disabled={blocked || (!agent.running && !!conflict)}
+                onClick={() => invoke(actions.automatic)}
               >
                 {agent.running
                   ? running
@@ -157,10 +239,52 @@ export function AgentControls({
                   : "Enable automatic runs"}
               </Button>
             </>
+          ) : (
+            <>
+              <p>
+                Cancel active work and disable automatic runs for {agent.name}?
+              </p>
+              <Button
+                variant="action"
+                danger
+                disabled={blocked}
+                onClick={() => invoke(actions.stop)}
+              >
+                Stop agent
+              </Button>
+            </>
           )}
           <Button onClick={close}>Cancel</Button>
         </Panel>
       )}
     </>
+  );
+}
+
+export function ResetSession({
+  actions,
+  close,
+}: {
+  actions: ReturnType<typeof useAgentActions>;
+  close: () => void;
+}) {
+  return (
+    <Panel title="Reset session" close={close}>
+      <p>
+        Start a new conversation and disable automatic runs? Previous threads
+        and runs will stay available.
+      </p>
+      <Button
+        variant="action"
+        disabled={actions.blocked || actions.running}
+        onClick={() => {
+          close();
+          void actions.reset();
+        }}
+      >
+        Reset session
+      </Button>
+      <Button onClick={close}>Cancel</Button>
+    </Panel>
   );
 }

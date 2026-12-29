@@ -38,6 +38,7 @@ import {
   ValidationMessage,
 } from "@tariboy/design-system";
 import {
+  type ReadResult,
   useConnection,
   useMutation,
   useRpcClient,
@@ -80,24 +81,56 @@ export const InitialPrompt = createContext<
   | undefined
 >(undefined);
 
-export function Thread() {
-  const { serverId, params } = useWorkspaceContext();
-  const { profileId, status, apis } = useConnection(serverId!);
-  const {
-    data: current,
-    stale,
-    error,
-    isLoading,
-  } = useWatch(threadGet, { id: params.id }, { serverId: serverId! });
-  const paused = !!stale || status !== "connected" || !current;
+type AgentThread = Omit<
+  React.ComponentProps<typeof ConversationView>,
+  "model" | "selection"
+> & {
+  serverId: string;
+  unknown: () => void;
+};
+
+export function Thread({ agent }: { agent?: AgentThread } = {}) {
+  const workspace = useWorkspaceContext();
+  const serverId = agent?.serverId ?? workspace.serverId!;
+  const id = agent?.thread.id ?? workspace.params.id;
+  const { profileId, status } = useConnection(serverId);
+  const watch = useWatch(
+    threadGet,
+    { id },
+    { serverId: agent ? "" : serverId },
+  );
+  const current = agent?.thread ?? watch.data;
+  const paused = agent
+    ? !!agent.paused || agent.output !== undefined
+    : !!watch.stale || status !== "connected" || !current;
   const model = useThreadConversation(
-    serverId!,
+    serverId,
     profileId ?? "",
-    params.id,
+    id,
     current,
     paused,
-    status === "connected" && !!error && !current,
+    !agent && status === "connected" && !!watch.error && !current,
   );
+  const failure = model.delivery?.error;
+  const unknown = useEffectEvent(() => agent?.unknown());
+  useEffect(() => {
+    if (failure && !rejected(failure)) unknown();
+  }, [failure]);
+  if (agent) return <ConversationView {...agent} model={model} />;
+  return <PersonalThread model={model} watch={watch} />;
+}
+
+function PersonalThread({
+  model,
+  watch,
+}: {
+  model: Model;
+  watch: ReadResult<CoreThreadGetResult>;
+}) {
+  const { serverId, params } = useWorkspaceContext();
+  const { profileId, status, apis } = useConnection(serverId!);
+  const { data: current, stale, error, isLoading } = watch;
+  const paused = !!stale || status !== "connected" || !current;
   const panel = useContext(ThreadPanel);
   const thread =
     (current && model.thread) ??
@@ -661,9 +694,13 @@ export function ConversationView({
   cancelError,
   decisions,
   readOnly,
+  start,
+  output,
 }: {
   env?: EnvironmentControls;
-  readOnly?: string;
+  readOnly?: React.ReactNode;
+  start?: () => void;
+  output?: React.ReactNode;
   thread: CoreThreadGetResult;
   server: string;
   model: Model;
@@ -694,17 +731,18 @@ export function ConversationView({
   const files = selection?.files ?? [];
   const fileCount = delivery?.attachments?.files.length ?? files.length;
   const blocked =
-    !!thread.archived_at ||
+    (!!thread.archived_at && !start) ||
     paused ||
-    starting ||
-    model.isLoading ||
-    !!model.streamError ||
+    (!start && (starting || model.isLoading || !!model.streamError)) ||
     !!stopping;
   const upload = useUpload(thread, model, selection, blocked, setDraft, paused);
   const batches = useBatches(selection?.api, thread.id, model.items);
   const initial = useContext(InitialPrompt);
   const loadingHistory =
-    !model.ids.length && !activeTurn && (opening || model.isLoading);
+    output === undefined &&
+    !model.ids.length &&
+    !activeTurn &&
+    (opening || model.isLoading);
   const sending = !!delivery && !delivery.error;
   const preparing = !!initial && !delivery;
   let progress: React.ReactNode;
@@ -782,6 +820,7 @@ export function ConversationView({
     !!content;
   function submit() {
     if (!canSend) return;
+    if (start) return start();
     function send(environment?: CoreThreadSendParams["environment"]) {
       if (environment || env?.hasSelection) {
         setApplying(true);
@@ -830,31 +869,34 @@ export function ConversationView({
     input.current?.focus();
   }
   const title = thread.title || thread.native_title || "Untitled thread";
-  const feed = (
-    <Feed
-      paused={paused}
-      batches={batches}
-      progress={status.inline}
-      model={model}
-      pending={delivery ?? (!initial?.attachments ? initial : undefined)}
-      requests={
-        permissions.length && decisions ? (
-          <Permissions
-            {...decisions}
-            id={thread.id}
-            permissions={permissions}
-            server={server}
-            disabled={decisions.isPending || blocked}
-            respond={(params) => {
-              input.current?.focus({ preventScroll: true });
-              return decisions.respond(params);
-            }}
-          />
-        ) : null
-      }
-      title={title}
-    />
-  );
+  const feed =
+    output !== undefined ? (
+      output
+    ) : (
+      <Feed
+        paused={paused}
+        batches={batches}
+        progress={status.inline}
+        model={model}
+        pending={delivery ?? (!initial?.attachments ? initial : undefined)}
+        requests={
+          permissions.length && decisions ? (
+            <Permissions
+              {...decisions}
+              id={thread.id}
+              permissions={permissions}
+              server={server}
+              disabled={decisions.isPending || blocked}
+              respond={(params) => {
+                input.current?.focus({ preventScroll: true });
+                return decisions.respond(params);
+              }}
+            />
+          ) : null
+        }
+        title={title}
+      />
+    );
   if (readOnly)
     return (
       <Session>
@@ -862,7 +904,7 @@ export function ConversationView({
         <div className="agent-return">{readOnly}</div>
       </Session>
     );
-  if (thread.archived_at)
+  if (thread.archived_at && !start)
     return (
       <Session>
         <ArchiveBack />
@@ -949,7 +991,8 @@ export function ConversationView({
                 marginBlockStart: "var(--tb-space-8)",
               }}
             >
-              {!delivery.resources &&
+              {!start &&
+                !delivery.resources &&
                 rejected(delivery.error) &&
                 !differentProject && (
                   <Button
