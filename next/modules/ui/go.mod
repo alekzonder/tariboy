@@ -3,8 +3,8 @@ module github.com/alekzonder/tariboy/next/modules/ui
 go 1.26.3
 
 require (
-	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261229195236-cd4c420ac5b8
-	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261229195236-cd4c420ac5b8
+	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261229201007-2a73568654ab
+	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261229201007-2a73568654ab
 )
 
 require (

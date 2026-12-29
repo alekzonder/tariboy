@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/mail"
+	"github.com/alekzonder/tariboy/next/core/internal/service"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -95,6 +96,10 @@ func (r *Runtime) serveTools(name, id, token string) error {
 	}); err != nil {
 		return err
 	}
+	var limit service.BatchLimit
+	if r.opts.Collect != nil {
+		reg.SetRequestObserver(r.observeTool(id))
+	}
 	path := r.toolPath(id)
 	if st, err := os.Lstat(path); err == nil {
 		if st.Mode()&os.ModeSocket == 0 {
@@ -113,7 +118,15 @@ func (r *Runtime) serveTools(name, id, token string) error {
 		return err
 	}
 	srv := &http.Server{ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-		if q.Method != http.MethodPost || token == "" || subtle.ConstantTimeCompare([]byte(q.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
+		if token == "" || subtle.ConstantTimeCompare([]byte(q.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if q.URL.Path == "/telemetry" {
+			r.toolTelemetry(w, q, name, id, &limit)
+			return
+		}
+		if q.Method != http.MethodPost {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

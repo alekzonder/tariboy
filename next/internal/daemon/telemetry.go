@@ -30,6 +30,8 @@ func diagnosticName(s string) bool {
 		"iteration", "iteration ended", "iteration log unavailable", "agent API", "remove iteration programs",
 		"module assets unavailable", "module program conflicts with PATH, use ttool instead",
 		"core.module", "core.module.invoke", "core.module.event", "core.module.operation", "core.module.callback", "core.module.start", "core.module.stop", "core.module.launch", "core.module.stream",
+		"core.mail", "core.mail.current", "core.mail.ack", "core.mail.send", "core.mail.reply", "core.mail.read", "core.mail.list",
+		"core.tool", "core.tool.call", "core.tool.list",
 		"core.runtime", "core.runtime.start", "core.runtime.recover",
 		"core.thread", "core.thread.create", "core.thread.send", "core.thread.history_wait", "core.thread.refresh_wait",
 		"core.thread.read", "core.thread.ensure", "core.thread.launch", "core.thread.ready", "core.thread.delivery",

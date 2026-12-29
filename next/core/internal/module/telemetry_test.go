@@ -85,22 +85,6 @@ func TestPrivateTelemetry(t *testing.T) {
 	}
 }
 
-func TestModuleTelemetryRateLimit(t *testing.T) {
-	var l batchLimit
-	for range 600 {
-		if !l.allow() {
-			t.Fatal("early refusal")
-		}
-	}
-	if l.allow() {
-		t.Fatal("unbounded telemetry")
-	}
-	l.until = time.Now().Add(-time.Second)
-	if !l.allow() {
-		t.Fatal("rate limit persisted across windows")
-	}
-}
-
 func TestLaunchParent(t *testing.T) {
 	h := newHost(t)
 	ctx := t.Context()
