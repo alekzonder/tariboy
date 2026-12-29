@@ -128,8 +128,12 @@ func (c *Catalog) nativeSources(ctx context.Context, q LibraryQuery) ([]source, 
 		for _, dir := range home[name] {
 			id := fmt.Sprintf("home:%s:%x", name, sha256.Sum256([]byte(dir)))
 			root := filepath.Dir(dir)
+			label := filepath.Base(root)
+			if strings.Contains(filepath.ToSlash(root), "/plugins/cache/") {
+				label = filepath.Base(filepath.Dir(root))
+			}
 			all = append(all, source{
-				LibrarySource: LibrarySource{ID: id, Kind: "home", Name: "HOME · " + name + " · " + filepath.Base(root), Harness: name},
+				LibrarySource: LibrarySource{ID: id, Kind: "home", Name: "HOME · " + name + " · " + label, Harness: name},
 				store:         stores.Store{Kind: stores.KindDir, Source: root},
 				native:        []string{dir},
 			})
