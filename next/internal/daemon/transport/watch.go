@@ -12,6 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type sessionKey struct{}
@@ -65,8 +66,9 @@ func (s *Server) watch(ctx context.Context, in watchRequest) (bool, error) {
 		live, events, done = s.services.WatchContext(live, in.Method)
 	}
 	if len(events) == 0 {
-		release()
-		return false, &rpckit.Error{Code: -32602, Message: "method is not watchable"}
+		err = &rpckit.Error{Code: -32602, Message: "method is not watchable"}
+		release(err)
+		return false, err
 	}
 	sub := s.subscribe(in.Method)
 	sub.names, sub.done = events, done
@@ -75,6 +77,9 @@ func (s *Server) watch(ctx context.Context, in watchRequest) (bool, error) {
 	}
 	var first json.RawMessage
 	initial, end := context.WithCancel(live)
+	if w := streamFrom(live); w != nil {
+		initial = trace.ContextWithSpanContext(initial, w.link.SpanContext)
+	}
 	unlink := context.AfterFunc(ctx, end)
 	err = s.reg.Call(initial, in.Method, in.Params, &first)
 	unlink()
@@ -84,12 +89,14 @@ func (s *Server) watch(ctx context.Context, in watchRequest) (bool, error) {
 	}
 	if err != nil {
 		sub.stop()
-		release()
+		release(err)
 		return false, err
 	}
+	delivered(live, false)
 	go func() {
-		defer release()
-		err := s.refresh(live, peer, in, sub, first)
+		var err error
+		defer func() { release(err) }()
+		err = s.refresh(live, peer, in, sub, first)
 		if err != nil && live.Err() == nil {
 			failure, ok := errors.AsType[*rpckit.Error](err)
 			if !ok {
@@ -138,7 +145,8 @@ func (s *Server) refresh(ctx context.Context, peer *rpckit.Peer, in watchRequest
 			return nil
 		case <-time.After(25 * time.Millisecond):
 		}
-		if drainClosed(sub.events) {
+		gap := drainClosed(sub.events)
+		if gap {
 			sub.stop()
 			sub.events, sub.stop = s.events.Subscribe()
 		}
@@ -146,6 +154,9 @@ func (s *Server) refresh(ctx context.Context, peer *rpckit.Peer, in watchRequest
 		err := s.reg.Call(ctx, in.Method, in.Params, &next)
 		if err == nil && !bytes.Equal(previous, next) {
 			err = peer.Notify(ctx, "daemon.changed", change{ID: in.ID, Result: next})
+			if err == nil {
+				delivered(ctx, gap)
+			}
 		}
 		if err != nil {
 			return err
@@ -183,7 +194,7 @@ func drainClosed(events <-chan core.Event) bool {
 	return false
 }
 
-func reserve(ctx context.Context, id string) (context.Context, func(), error) {
+func reserve(ctx context.Context, id string) (context.Context, func(error), error) {
 	ss := ctx.Value(sessionKey{}).(*session)
 	ss.mu.Lock()
 	if ss.active[id] != nil || len(ss.active) >= 16 {
@@ -193,12 +204,16 @@ func reserve(ctx context.Context, id string) (context.Context, func(), error) {
 	live, cancel := context.WithCancel(ss.ctx)
 	ss.active[id] = cancel
 	ss.mu.Unlock()
-	return live, func() {
+	if span := trace.SpanFromContext(ctx); span.IsRecording() {
+		live = context.WithValue(live, subscriptionKey{}, &streamTrace{tracer: span.TracerProvider().Tracer("rpc"), link: trace.Link{SpanContext: span.SpanContext()}, start: time.Now()})
+	}
+	return live, func(err error) {
 		ss.mu.Lock()
 		if live.Err() == nil {
 			delete(ss.active, id)
 		}
 		ss.mu.Unlock()
+		streamFrom(live).mark(live, "rpc.stream.finish", err)
 		cancel()
 	}, nil
 }

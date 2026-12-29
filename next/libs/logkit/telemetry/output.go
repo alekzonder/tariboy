@@ -121,7 +121,9 @@ func (p *Pipeline) openFiles(dir string) error {
 
 func (p *Pipeline) submit(r Record) {
 	r.Version = 1
-	r.Service = p.opts.Service
+	if r.Service == "" {
+		r.Service = p.opts.Service
+	}
 	var level slog.Level
 	span := r.Kind == "span"
 	if !span && level.UnmarshalText([]byte(r.Level)) != nil {

@@ -130,6 +130,7 @@ func (p *Peer) Notify(ctx context.Context, method string, params any) error {
 	if err = ctx.Err(); err != nil {
 		return err
 	}
+	q.Traceparent = outgoingParent(ctx)
 	return p.enqueue(q)
 }
 
@@ -153,6 +154,7 @@ func (p *Peer) Call(ctx context.Context, method string, params, result any) erro
 	if err = ctx.Err(); err != nil {
 		return err
 	}
+	q.Traceparent = outgoingParent(ctx)
 	if err = p.enqueue(q); err != nil {
 		return err
 	}
@@ -285,7 +287,7 @@ func (p *Peer) reserve(q request) func() response {
 			return response{}
 		}
 
-		res := p.registry.dispatch(ctx, q)
+		res := p.registry.dispatch(withParent(ctx, q.Traceparent, false), q)
 		if q.ID != nil {
 			p.mu.Lock()
 			delete(p.active, key)

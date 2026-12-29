@@ -53,6 +53,9 @@ func (c *HTTPClient) post(ctx context.Context, method string, params, result any
 	if c.Header != nil {
 		req.Header = c.Header.Clone()
 	}
+	if parent := outgoingParent(ctx); parent != "" {
+		req.Header.Set("Traceparent", parent)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	client := c.Client
 	if client == nil {

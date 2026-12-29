@@ -70,6 +70,11 @@ func collect(n *yaml.Node, prefix string, out map[string]string) error {
 			return errors.New("unsupported YAML key")
 		}
 		name := prefix + k.Value
+		// Component keys contain dots and are configured only in the host YAML.
+		switch name {
+		case "logging.components", "logging.console.components", "telemetry.local.components", "telemetry.otlp.components":
+			continue
+		}
 		switch v.Kind {
 		case yaml.MappingNode:
 			if err := collect(v, name+".", out); err != nil {
@@ -94,7 +99,7 @@ func (c Config) Values() map[string]string {
 	if root.Encode(c) != nil || collect(&root, "", result) != nil {
 		return nil
 	}
-	for _, k := range []string{"proxy.enabled", "proxy.openai_key_file", "proxy.anthropic_key_file"} {
+	for _, k := range []string{"proxy.enabled", "proxy.openai_key_file", "proxy.anthropic_key_file", "telemetry.otlp.token_file", "telemetry.otlp.endpoint"} {
 		delete(result, k)
 	}
 	if !c.Proxy.ExplicitRates {
@@ -141,7 +146,7 @@ func setField(n *yaml.Node, key, value, full string) error {
 	} else if value != "" {
 		tag := "!!str"
 		switch full {
-		case "proxy.transcript_bodies":
+		case "proxy.transcript_bodies", "tracing.enabled", "logging.console.enabled", "telemetry.otlp.logs", "telemetry.otlp.traces":
 			if value != "true" && value != "false" {
 				return errors.New("invalid boolean")
 			}

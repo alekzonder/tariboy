@@ -58,6 +58,14 @@ func (a Access) preflight(q *http.Request) bool {
 		for header := range strings.SplitSeq(headers, ",") {
 			switch strings.ToLower(strings.TrimSpace(header)) {
 			case "content-type", "authorization", "accept":
+			case "traceparent":
+				if q.URL.Path != "/rpc" {
+					return false
+				}
+			case "x-tariboy-instance":
+				if q.URL.Path != "/telemetry" || methods[0] != "POST" {
+					return false
+				}
 			default:
 				return false
 			}
@@ -65,6 +73,9 @@ func (a Access) preflight(q *http.Request) bool {
 	}
 	if contractPath(q.URL.Path) {
 		return methods[0] == "GET"
+	}
+	if q.URL.Path == "/telemetry" {
+		return !a.Recovery && a.Kind != Admin && (methods[0] == "GET" || methods[0] == "POST")
 	}
 	if methods[0] != "POST" {
 		return false
@@ -99,7 +110,14 @@ func (a Access) cors(w http.ResponseWriter, q *http.Request) bool {
 		return true
 	}
 	w.Header().Set("Access-Control-Allow-Methods", q.Header.Get("Access-Control-Request-Method"))
-	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept")
+	headers := "Authorization, Content-Type, Accept"
+	switch q.URL.Path {
+	case "/rpc":
+		headers += ", Traceparent"
+	case "/telemetry":
+		headers += ", X-Tariboy-Instance"
+	}
+	w.Header().Set("Access-Control-Allow-Headers", headers)
 	w.WriteHeader(http.StatusNoContent)
 	return true
 }

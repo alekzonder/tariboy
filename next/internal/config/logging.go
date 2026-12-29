@@ -12,7 +12,14 @@ import (
 )
 
 type Logging struct {
-	Level    string `yaml:"level" json:"level"`
+	Level      string            `yaml:"level" json:"level"`
+	Components map[string]string `yaml:"components" json:"components,omitempty"`
+	Console    struct {
+		Enabled    bool              `yaml:"enabled" json:"enabled"`
+		Output     string            `yaml:"output" json:"output"`
+		Level      string            `yaml:"level" json:"level"`
+		Components map[string]string `yaml:"components" json:"components,omitempty"`
+	} `yaml:"console" json:"console,omitzero"`
 	Rotation struct {
 		MaxSize    string `yaml:"max_size" json:"max_size"`
 		MaxFiles   int    `yaml:"max_files" json:"max_files"`

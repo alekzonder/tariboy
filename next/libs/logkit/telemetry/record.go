@@ -103,6 +103,10 @@ func safeAttr(key string, v any) bool {
 
 func (r *Record) attr(a attribute.KeyValue) bool {
 	k, v := string(a.Key), a.Value.AsInterface()
+	if id, ok := v.(string); k == "request_id" && ok && strings.HasPrefix(id, "req_") && entityID.MatchString(id) {
+		r.RequestID = id
+		return true
+	}
 	if !safeAttr(k, v) {
 		return true
 	}

@@ -73,6 +73,10 @@ func OpenLog(c Config) (*os.File, error) {
 
 // ReadToken validates the file at each use, including after atomic replacement.
 func ReadToken(path string) (string, error) {
+	return readToken(path, false)
+}
+
+func readToken(path string, strict bool) (string, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", err
@@ -84,6 +88,9 @@ func ReadToken(path string) (string, error) {
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm()&077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
 		return "", errors.New("token requires a private regular file")
+	}
+	if strict && (info.Mode().Perm() != 0600 || info.Sys().(*syscall.Stat_t).Nlink != 1) {
+		return "", errors.New("expected a 0600 token file without links")
 	}
 	b, err := io.ReadAll(io.LimitReader(f, 4097))
 	if err != nil {

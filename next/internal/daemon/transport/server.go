@@ -68,7 +68,7 @@ func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, acc
 			}
 		}
 	}
-	reg.SetRequestContext(s.requestContext)
+	reg.SetRequestObserver(s.requestContext)
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	return s, nil
 }
@@ -170,6 +170,8 @@ func (s *Server) serveAuthorized(w http.ResponseWriter, q *http.Request, id stri
 		ctx = rpckit.WithAcceptOptions(ctx, s.access.wsOptions())
 		session := &session{ctx: ctx, active: make(map[string]context.CancelFunc)}
 		s.reg.ServeHTTP(w, q.WithContext(context.WithValue(ctx, sessionKey{}, session)))
+	case "/telemetry":
+		s.serveTelemetry(w, q.WithContext(ctx), id, check)
 	case "/thread-attachments", "/thread-attachments/info":
 		if s.access.Kind == Admin {
 			http.NotFound(w, q)

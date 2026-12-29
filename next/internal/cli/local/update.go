@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/internal/config"
@@ -162,7 +163,7 @@ func (d *managedDaemon) prepareRestart() (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if current != d.settings {
+	if !reflect.DeepEqual(current, d.settings) {
 		return nil, errors.New("launch settings changed during update")
 	}
 	if _, err := preflight(current); err != nil {

@@ -236,3 +236,22 @@ still use their tokens and sessions. Password changes and root's
 `user reset-password alice` revoke sessions. Revoke API tokens separately
 or use `user delete alice` to remove all of that user's access. Existing
 background work continues. See [recovery](support.mdx#secure-recovery).
+
+## Operator telemetry
+
+The regular operator listeners apply the same Host, Origin and authentication
+checks to `/telemetry` as to RPC. Admin and recovery have no ingestion route.
+GET returns the signal flags, minimum log level and a connection binding
+for this daemon instance and principal. Use that opaque value as
+`X-Tariboy-Instance` on POST. Drop pending records on a change of identity
+or server. POST takes JSON arrays of up to 64 records and 64 KiB, at most
+600 requests per minute per principal. With both signals off POST returns
+404. Success (204) acknowledges validation, without guaranteeing delivery.
+
+Client records carry an operator service prefix. Treat their times, IDs and
+reported outcomes as client claims. Only catalogued operation names,
+events and fields are accepted. W3C `traceparent` in HTTP and
+`x-tariboy-traceparent` on individual WebSocket RPC messages can establish
+parentage when tracing is enabled. They grant no access. There is no
+baggage propagation. The endpoint does not expose stored records or
+collector credentials. See [troubleshooting](support.mdx#trace-a-thread-or-agent).

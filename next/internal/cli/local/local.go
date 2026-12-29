@@ -64,6 +64,9 @@ func Run(ctx context.Context, c config.Config, configArgs, args []string, machin
 }
 
 func credentials(c config.Config) error {
+	if _, err := c.TelemetryOptions(); err != nil {
+		return err
+	}
 	if c.Mode == "secure" {
 		store, err := authkit.Open(c.BaseDir, c.Auth)
 		if err != nil {

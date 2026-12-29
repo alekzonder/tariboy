@@ -19,7 +19,7 @@ import (
 type Registry struct {
 	mu             sync.RWMutex
 	methods        map[string]entry
-	requestContext func(context.Context) context.Context
+	requestContext func(context.Context, string) (context.Context, func(error))
 	fallback       func(context.Context, string, json.RawMessage) (any, error)
 }
 
@@ -96,6 +96,18 @@ func RegisterValidated[P, R any](r *Registry, name string, validate func(json.Ra
 // SetRequestContext decorates each authorized call before invoking its handler.
 // The function must be concurrency-safe and derive its result from the supplied context.
 func (r *Registry) SetRequestContext(fn func(context.Context) context.Context) {
+	if fn == nil {
+		r.SetRequestObserver(nil)
+		return
+	}
+	r.SetRequestObserver(func(ctx context.Context, _ string) (context.Context, func(error)) {
+		return fn(ctx), nil
+	})
+}
+
+// SetRequestObserver replaces SetRequestContext. It supplies the registered
+// method name (empty for fallback), and finishes once after the handler returns.
+func (r *Registry) SetRequestObserver(fn func(context.Context, string) (context.Context, func(error))) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.requestContext = fn
@@ -125,10 +137,14 @@ func (r *Registry) Methods() []Method {
 }
 
 func (r *Registry) invoke(ctx context.Context, q request) (result any, err error) {
+	var finish func(error)
 	defer func() {
 		if recover() != nil {
 			result = nil
 			err = internalError()
+		}
+		if finish != nil {
+			finish(err)
 		}
 	}()
 	if err := ctx.Err(); err != nil {
@@ -144,7 +160,7 @@ func (r *Registry) invoke(ctx context.Context, q request) (result any, err error
 		decorate := r.requestContext
 		r.mu.RUnlock()
 		if decorate != nil {
-			ctx = decorate(ctx)
+			ctx, finish = decorate(ctx, e.Name)
 		}
 		if ok {
 			return e.invoke(ctx, q.Params)

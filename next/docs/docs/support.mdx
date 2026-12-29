@@ -49,3 +49,79 @@ the internal server certificate or replace external files, stop recovery
 with `tariboy daemon stop` and start normally. After CA rotation distribute
 the new public trust material and reissue client certificates. Restore a
 consistent private backup for lost keys or database damage.
+
+## Trace a thread or agent
+
+Add these keys to the server YAML. On a new installation keep the file
+outside the empty base. Run `tariboy config validate`, restart the daemon,
+then reproduce the problem. Tracing defaults to off. A settings reload
+only changes the general system log level. Restart for every other change.
+
+```yaml
+tracing:
+  enabled: true
+telemetry:
+  local:
+    log_level: debug
+  otlp:
+    endpoint: http://127.0.0.1:4318
+    logs: false
+    traces: false
+    log_level: info
+logging:
+  level: info
+  components:
+    core.thread: debug
+  console:
+    enabled: false
+    output: stderr
+    level: warn
+  rotation:
+    max_size: 20MB
+    max_files: 5
+    max_age_days: 14
+```
+
+In the base directory, look for a thread, run, iteration or agent instance.
+Copy a trace ID from the relevant operation. These commands include rotated
+files and skip incomplete lines after a crash.
+
+```sh
+cd logs/telemetry
+rg -F 'thread_REPLACE_WITH_ID' -g '*.jsonl*' .
+id=11111111111111111111111111111111
+rg --no-filename -F "$id" -g '*.jsonl*' . |
+  jq -Rsc --arg id "$id" 'split("\n") | map(fromjson? | select(.trace_id == $id)) | sort_by(.time)[]'
+```
+
+In `spans.jsonl` follow `parent_span_id` to see which RPC made a call.
+Compare `duration_ms` of `core.thread.refresh_wait`, `core.thread.launch`
+and `core.thread.delivery`. A `delivery.accepted` event confirms receipt.
+Follow `thread_id` and `iteration_id` across later traces for completion.
+A successful cleanup can still have a failed `thread_status` or
+`iteration_status`. In `logs.jsonl`, matching `trace_id` and `span_id`
+identify debug records even while the operation is still in progress.
+Use `request_id` to find the corresponding entry in `daemon.log`.
+Check client clocks before comparing timestamps from different machines.
+
+The private files rotate independently under the system log limits.
+Each sink accepts debug, info, warn and error. The longest matching
+dotted prefix in its own `components` mapping wins. The example sends
+thread debug records to the system log as well. Console output is for
+foreground tariboyd and accepts stderr or stdout. Keep it off for a
+detached server. The CLI's output format is independent.
+
+To send OTLP/HTTP protobuf, configure a collector base URL and enable
+`telemetry.otlp.logs`, `telemetry.otlp.traces` or both. Logs can be sent
+with tracing off. Span export additionally requires `tracing.enabled`.
+Use HTTPS or numeric loopback HTTP. Only the server reads the optional
+`telemetry.otlp.token_file` (owned regular file, mode 0600, no links).
+Use host YAML for the endpoint, token path and component overrides.
+Never put credentials in the URL. No redirects are followed.
+The daemon posts to `/v1/logs` and `/v1/traces`. Local and network queues
+each hold 1024 records. Delivery is best effort. A slow collector,
+contention during rotation or a crash can lose records. Network shutdown
+allows up to three seconds for pending batches.
+
+Turn tracing off again after diagnosis. Existing files remain on disk.
+Keep them private, including when sharing them with an AI agent.

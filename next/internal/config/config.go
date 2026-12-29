@@ -35,6 +35,8 @@ type Config struct {
 	Mail              Mail            `yaml:"mail" json:"mail,omitzero"`
 	Operations        Operations      `yaml:"operations" json:"operations,omitzero"`
 	Logging           Logging         `yaml:"logging" json:"logging,omitzero"`
+	Tracing           Tracing         `yaml:"tracing" json:"tracing,omitzero"`
+	Telemetry         Telemetry       `yaml:"telemetry" json:"telemetry,omitzero"`
 	File              string          `yaml:"-" json:"file"`
 	BaseDir           string          `yaml:"base_dir" json:"base_dir"`
 	RuntimeRoot       string          `yaml:"runtime_dir" json:"runtime_dir"`
@@ -278,7 +280,7 @@ func (c *Config) resolve() error {
 	if err := c.Proxy.validate(); err != nil {
 		return err
 	}
-	if _, err := c.Logging.Options(); err != nil {
+	if _, err := c.telemetryOptions(); err != nil {
 		return err
 	}
 	if err := c.Mail.resolve(); err != nil {
@@ -291,7 +293,7 @@ func (c *Config) resolve() error {
 }
 
 func (c *Config) resolveCredentials() error {
-	for _, path := range []*string{&c.TokenFile, &c.Proxy.OpenAIKeyFile, &c.Proxy.AnthropicKeyFile} {
+	for _, path := range []*string{&c.TokenFile, &c.Proxy.OpenAIKeyFile, &c.Proxy.AnthropicKeyFile, &c.Telemetry.OTLP.TokenFile} {
 		if *path != "" && !filepath.IsAbs(*path) {
 			dir, err := os.Getwd()
 			if err != nil {

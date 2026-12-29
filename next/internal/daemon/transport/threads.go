@@ -27,11 +27,11 @@ func (s *Server) watchThread(ctx context.Context, subscription string, in core.T
 	}
 	batch, err := s.threads.Watch(ctx, in.ID, in.RunID, in.After)
 	if legacy && errors.Is(err, sql.ErrNoRows) {
-		release()
+		release(err)
 		return false, &rpckit.Error{Code: -32000, Message: "thread not found"}
 	}
 	go func() {
-		defer release()
+		defer func() { release(err) }()
 		ticker := time.NewTicker(100 * time.Millisecond)
 		defer ticker.Stop()
 		first := true
@@ -55,6 +55,7 @@ func (s *Server) watchThread(ctx context.Context, subscription string, in core.T
 					if err != nil {
 						break
 					}
+					delivered(live, batch.Gap)
 					first = false
 					in.RunID, in.After = batch.RunID, batch.Seq
 				}

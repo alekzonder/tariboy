@@ -76,7 +76,7 @@ func TestCreatePrivateSettings(t *testing.T) {
 	if err != nil || st.Mode().Perm() != 0600 {
 		t.Fatal(st, err)
 	}
-	if len(c.Values()) != 44 {
+	if len(c.Values()) != 52 {
 		t.Fatalf("check editable fields against the UI catalog: %v", c.Values())
 	}
 }

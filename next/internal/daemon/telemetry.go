@@ -1,0 +1,61 @@
+package daemon
+
+import (
+	"fmt"
+	"log/slog"
+	"path/filepath"
+
+	"github.com/alekzonder/tariboy/next/internal/daemon/transport"
+	"github.com/alekzonder/tariboy/next/libs/logkit"
+	"github.com/alekzonder/tariboy/next/libs/logkit/telemetry"
+)
+
+// Keep the export catalog closed even when a caller supplies a dynamic message.
+func diagnosticName(s string) bool {
+	switch s {
+	case "system", "daemon", "rpc", "operation", "operations", "core",
+		"listening", "stopping", "Operation cleanup incomplete", "authentication", "RPC request",
+		"operation.started", "operation.finished", "delivery.accepted", "delivery.steer", "delivery.send",
+		"thread changed", "thread observation failed", "thread poll failed", "mail expiration", "iteration loop",
+		"iteration", "iteration ended", "iteration log unavailable", "agent API", "remove iteration programs",
+		"module assets unavailable", "module program conflicts with PATH, use ttool instead",
+		"core.runtime", "core.runtime.start", "core.runtime.recover",
+		"core.thread", "core.thread.create", "core.thread.send", "core.thread.history_wait", "core.thread.refresh_wait",
+		"core.thread.read", "core.thread.ensure", "core.thread.launch", "core.thread.ready", "core.thread.delivery",
+		"core.thread.history", "core.thread.agent", "core.thread.process", "core.thread.start", "core.thread.cancel",
+		"core.thread.unload", "core.thread.remove", "core.thread.respond", "core.thread.finish", "core.thread.fork",
+		"core.thread.update", "core.thread.archive", "core.thread.restore",
+		"core.agent", "core.agent.create", "core.agent.update", "core.agent.patch", "core.agent.assign", "core.agent.start",
+		"core.agent.stop", "core.agent.reset", "core.agent.remove",
+		"core.iteration", "core.iteration.start", "core.iteration.schedule", "core.iteration.reserve", "core.iteration.prepare",
+		"core.iteration.launch", "core.iteration.recover", "core.iteration.finish", "core.iteration.send", "core.iteration.send_keys",
+		"core.iteration.wait", "core.iteration.steer", "core.iteration.cancel", "core.iteration.history", "core.iteration.respond":
+		return true
+	}
+	return transport.RPCName(s)
+}
+
+func openTelemetry(control *transport.Settings, base *logkit.Log) (*slog.Logger, error) {
+	c := control.Config
+	if !c.Tracing.Enabled && !c.Telemetry.OTLP.Logs && !c.Logging.Console.Enabled && len(c.Logging.Components) == 0 {
+		return base.Logger, nil
+	}
+	opts, err := c.TelemetryOptions()
+	if err != nil {
+		return nil, err
+	}
+	level := new(slog.LevelVar)
+	level.Set(opts.System.Level)
+	opts.System.Base = level
+	opts.Allow = diagnosticName
+	opts.Warn = func(n uint64) {
+		base.Logger.Warn(fmt.Sprintf("Telemetry delivery failed for %d records", n), "code", "telemetry.dropped")
+	}
+	p, err := telemetry.Open(filepath.Join(filepath.Dir(c.Log()), "telemetry"), opts)
+	if err != nil {
+		return nil, err
+	}
+	base.SetLevel(slog.LevelDebug)
+	control.Telemetry, control.SystemLevel = p, level
+	return slog.New(p.Handler(base.Logger.Handler())), nil
+}

@@ -40,11 +40,12 @@ func invalidParams() *Error { return &Error{Code: -32602, Message: "invalid para
 func invalidRequest() *Error { return &Error{Code: -32600, Message: "invalid request"} }
 
 type request struct {
-	APIVersion string          `json:"x-tariboy-api,omitempty"`
-	Version    string          `json:"jsonrpc"`
-	ID         json.RawMessage `json:"id,omitempty"`
-	Method     string          `json:"method"`
-	Params     json.RawMessage `json:"params,omitempty"`
+	Traceparent string          `json:"x-tariboy-traceparent,omitempty"`
+	APIVersion  string          `json:"x-tariboy-api,omitempty"`
+	Version     string          `json:"jsonrpc"`
+	ID          json.RawMessage `json:"id,omitempty"`
+	Method      string          `json:"method"`
+	Params      json.RawMessage `json:"params,omitempty"`
 }
 type response struct {
 	Version string          `json:"jsonrpc"`
@@ -214,6 +215,9 @@ func (r *Registry) prepare(ctx context.Context, p *Peer, parts []json.RawMessage
 		if p == nil {
 			work = append(work, func() response { return r.dispatch(ctx, q) })
 			continue
+		}
+		if raw := f["x-tariboy-traceparent"]; len(raw) == 57 {
+			_ = json.Unmarshal(raw, &q.Traceparent)
 		}
 		if q.ID == nil && p.notification(q) {
 			continue

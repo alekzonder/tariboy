@@ -88,7 +88,7 @@ type credentialsKey struct{}
 func newRequestID() string { return "req_" + uuid.NewString() }
 
 // Watch refreshes inherit the connection context without the request session.
-func (s *Server) requestContext(ctx context.Context) context.Context {
+func (s *Server) requestContext(ctx context.Context, method string) (context.Context, func(error)) {
 	c, _ := ctx.Value(credentialsKey{}).(credentials)
 	if s.access.Kind == Public && ctx.Value(sessionKey{}) != nil && c.verify != nil {
 		ctx = api.WithActivity(ctx, c.verify)
@@ -96,11 +96,13 @@ func (s *Server) requestContext(ctx context.Context) context.Context {
 	if s.access.Kind != Admin && !s.access.Recovery && c.verify != nil {
 		ctx = api.WithIdentity(ctx, s.access.InstallationID, c.id)
 	}
-	ctx = logkit.WithIDs(ctx, newRequestID(), 0)
+	requestID := newRequestID()
+	ctx = logkit.WithIDs(ctx, requestID, 0)
+	ctx, finish := s.traceRPC(ctx, method, requestID)
 	if s.access.Logger != nil {
 		s.access.Logger.InfoContext(ctx, "RPC request", "component", "rpc", "subject", c.id)
 	}
-	return ctx
+	return ctx, finish
 }
 
 func (a Access) authenticate(q *http.Request, touch bool) (authkit.Principal, bool) {
@@ -142,13 +144,17 @@ func (a *attempts) allow(remote string) bool {
 	if err != nil {
 		return false
 	}
+	return a.take(host, 30)
+}
+
+func (a *attempts) take(host string, limit int) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if time.Now().After(a.until) {
 		a.until = time.Now().Add(time.Minute)
 		a.counts = make(map[string]int)
 	}
-	if a.counts[host] >= 30 || len(a.counts) >= 4096 && a.counts[host] == 0 {
+	if a.counts[host] >= limit || len(a.counts) >= 4096 && a.counts[host] == 0 {
 		return false
 	}
 	a.counts[host]++
