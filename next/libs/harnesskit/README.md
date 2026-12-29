@@ -125,8 +125,8 @@ remove native-mcp.json and native-plugins on exit or startup failure.
 The file can contain server credentials. Never include it in diagnostics.
 
 Claude plugin skill discovery requires an enabled installation in the v2
-registry under the profile plugin cache. Project and local installations
-must match CWD. Proxy launches expose only the skills directory through
+registry under the profile plugin cache with user scope. Project and local
+installations matching CWD contribute only unverified MCP metadata. Proxy launches expose only the skills directory through
 a separate plugin manifest and disable hooks. Trees containing symbolic
 links or special files are skipped. Trust the profile and project before
 launching. MCP commands execute with the operator's privileges.

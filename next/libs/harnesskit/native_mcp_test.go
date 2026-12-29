@@ -122,7 +122,7 @@ func TestNativeExclusions(t *testing.T) {
 			t.Fatal(args)
 		}
 		raw := strings.Join(env, " ")
-		if h == "opencode" && (!strings.Contains(raw, `"enabled":false`) || !strings.Contains(raw, `"command":["cmd"]`)) {
+		if h == "opencode" && (!strings.Contains(raw, `"enabled":false`) || strings.Contains(raw, "cmd")) {
 			t.Fatal(raw)
 		}
 	}
@@ -157,7 +157,7 @@ func TestClaudePluginScopeAndSymlinks(t *testing.T) {
 	nativeFile(t, home+"/plugins/cache/market/other/1/skills/other/SKILL.md", "private")
 	c := Config{Harness: "claude", Env: []string{"CLAUDE_CONFIG_DIR=" + home, "PATH=" + home}, CWD: cwd, Proxy: &Proxy{}}
 	dirs, _ := c.NativeSkillDirs()
-	if !slices.Equal(dirs["claude"], []string{root + "/skills"}) {
+	if len(dirs["claude"]) != 0 {
 		t.Fatal(dirs)
 	}
 	c.CWD = t.TempDir()
@@ -169,8 +169,14 @@ func TestClaudePluginScopeAndSymlinks(t *testing.T) {
 	if _, err := c.PrepareImage(t.Context(), t.TempDir(), "p", true, SkillBridgeRequest{}); err != nil || slices.Contains(c.Skills.Args, "--plugin-dir") {
 		t.Fatal(c.Skills.Args, err)
 	}
+	nativeFile(t, home+"/settings.json", `{"enabledPlugins":{"docs@market":true}}`)
+	nativeFile(t, home+"/plugins/installed_plugins.json", fmt.Sprintf(`{"version":2,"plugins":{"docs@market":[{"scope":"user","installPath":%q}]}}`, root))
 	if err := os.Symlink(home, root+"/skills/docs/escape"); err != nil {
 		t.Fatal(err)
+	}
+	dirs, _ = c.NativeSkillDirs()
+	if len(dirs["claude"]) != 0 {
+		t.Fatal(dirs)
 	}
 	_, err := c.PrepareImage(t.Context(), t.TempDir(), "p", true, SkillBridgeRequest{})
 	if err != nil || slices.Contains(c.Skills.Args, "--plugin-dir") {
@@ -200,7 +206,7 @@ exec "$TEST_EXE" -test.run=^TestChild$ -- "$@"
 			data, err := os.ReadFile(c.CWD + "/captured")
 			want := "app-server\n-c\nmcp_servers.docs.enabled=false"
 			if h == "opencode" {
-				want = `"docs":{"enabled":false,"type":"remote","url":"https://example.test"}`
+				want = `"docs":{"type":"remote","url":"https://disabled.invalid","enabled":false}`
 			}
 			if err != nil || !strings.Contains(string(data), want) {
 				t.Fatal(err, string(data))
@@ -294,5 +300,23 @@ func TestInvalidNativeTransport(t *testing.T) {
 		if inv.rows[0].Status == "native" {
 			t.Fatal(h)
 		}
+	}
+}
+
+func TestNativeNameCollision(t *testing.T) {
+	home := t.TempDir()
+	c := Config{Env: []string{"HOME=" + home}, Harness: "codex"}
+	nativeFile(t, home+"/.codex/config.toml", "[mcp_servers.tb_second]\ncommand='cmd'")
+	if c.ValidateResources(SkillBridgeRequest{MCP: imageMCP()}) == nil {
+		t.Fatal("shadowed native server")
+	}
+}
+func TestClaudeLocalAllowlist(t *testing.T) {
+	home, cwd := t.TempDir(), t.TempDir()
+	nativeFile(t, home+"/.claude.json", `{"mcpServers":{"docs":{"command":"server"}}}`)
+	nativeFile(t, cwd+"/.claude/settings.local.json", `{"allowedMcpServers":[]}`)
+	c := Config{Env: []string{"HOME=" + home}, Harness: "claude", CWD: cwd}
+	if rows := c.nativeServers(); len(rows) != 1 || rows[0].Status == "native" {
+		t.Fatal(rows)
 	}
 }

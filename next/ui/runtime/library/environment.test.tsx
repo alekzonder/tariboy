@@ -995,3 +995,22 @@ test("a new thread can exclude a native MCP before first launch", async () => {
     ),
   );
 });
+test.each(["browser", "tb_browser"])(
+  "Store MCP uses its harness name alongside native %s",
+  (name) => {
+    const { environment, update } = setup();
+    environment.native.push({
+      ...docs,
+      name,
+      ref: { ...docs.ref, path: name },
+    });
+    update();
+    click(/^MCP/);
+    click(/browser.*Connect/);
+    if (name === "browser") expect(button("Allow and connect")).toBeTruthy();
+    else
+      expect(screen.getByRole("alert").textContent).toContain(
+        "already included",
+      );
+  },
+);

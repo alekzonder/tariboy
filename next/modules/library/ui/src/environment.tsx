@@ -35,6 +35,7 @@ import {
   prepareResource,
   sourceId,
   sameResource,
+  harnessName,
   threadConfigure,
   threadEnvironment,
   type Entry,
@@ -585,7 +586,7 @@ export function Suggestions() {
 
     const conflict = [...connected, ...pending].find(
       (e) =>
-        e.name === entry.name &&
+        harnessName(e) === harnessName(entry) &&
         e.ref.kind === entry.ref.kind &&
         !sameResource(e, entry),
     );

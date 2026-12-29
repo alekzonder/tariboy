@@ -38,6 +38,9 @@ export const sourceId = (id: string) => id.replace(/^module:library:/, "");
 export const nativeMCP = (e: Entry) =>
   e.ref.kind === "mcp" && e.ref.source_id.startsWith("native:");
 
+export const harnessName = (e: Entry) =>
+  e.ref.kind === "mcp" && !nativeMCP(e) ? "tb_" + e.name : e.name;
+
 export function sameResource(a: Entry, b: Entry) {
   return (
     sourceId(a.ref.source_id) === sourceId(b.ref.source_id) &&

@@ -39,7 +39,19 @@ func (c Config) ValidateResources(req SkillBridgeRequest) error {
 	return nil
 }
 
+func (c Config) nativeCollision() bool {
+	for _, native := range c.nativeServers() {
+		if native.Status == "native" && slices.ContainsFunc(c.MCP, func(s MCPServer) bool { return s.nativeName() == native.Name }) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c Config) validateMCP() error {
+	if len(c.MCP) > 0 && c.nativeCollision() {
+		return ErrInvalid
+	}
 	for _, name := range c.DisabledNativeMCP {
 		if !safeNativeName(name) {
 			return ErrInvalid
@@ -162,8 +174,12 @@ func (c Config) addOpenCodeMCP(config map[string]json.RawMessage) error {
 	if len(c.DisabledNativeMCP) > 0 {
 		for _, s := range c.nativeServers() {
 			if s.Status == "native" && slices.Contains(c.DisabledNativeMCP, s.Name) {
-				s.config["enabled"] = false
-				servers[s.Name], _ = json.Marshal(s.config)
+				// OpenCode ignores a bare enabled flag. Never copy profile secrets into the environment.
+				override := json.RawMessage(`{"type":"local","command":["/usr/bin/false"],"enabled":false}`)
+				if s.Transport != "stdio" {
+					override = json.RawMessage(`{"type":"remote","url":"https://disabled.invalid","enabled":false}`)
+				}
+				servers[s.Name] = override
 			}
 		}
 	}
