@@ -158,12 +158,12 @@ func (c Config) claudeServers(inv *inventory) {
 			s.Status = "unverified"
 		}
 		for _, source := range []object{cfg, project, settings, projectSettings, localSettings} {
+			if _, ok := source["allowedMcpServers"]; ok && !claudeListed(source, "allowedMcpServers", s.Name) {
+				s.Status = "disabled"
+			}
 			if claudeListed(source, "disabledMcpServers", s.Name) || claudeListed(source, "deniedMcpServers", s.Name) || s.Scope == "project" && claudeListed(source, "disabledMcpjsonServers", s.Name) {
 				s.Status = "disabled"
 			}
-		}
-		if _, ok := settings["allowedMcpServers"]; ok && !claudeListed(settings, "allowedMcpServers", s.Name) {
-			s.Status = "disabled"
 		}
 	}
 	for _, root := range c.claudePluginRoots(false) {
@@ -171,10 +171,9 @@ func (c Config) claudeServers(inv *inventory) {
 	}
 }
 
-// Proxy mode disables settings sources. Forward approved servers privately,
-// and load only the skills subtree of each plugin, never its settings or hooks.
-func (c *Config) prepareClaude(dir string) error {
-	for i, root := range c.claudePluginRoots(true) {
+func (c Config) claudeSkillRoots() []string {
+	var roots []string
+	for _, root := range c.claudePluginRoots(true) {
 		skills := filepath.Join(root, "skills")
 		if err := filepath.WalkDir(skills, func(path string, d os.DirEntry, err error) error {
 			if err != nil || !d.IsDir() && (!d.Type().IsRegular() || path == skills) {
@@ -184,6 +183,17 @@ func (c *Config) prepareClaude(dir string) error {
 		}); err != nil {
 			continue
 		}
+
+		roots = append(roots, root)
+	}
+	return roots
+}
+
+// Proxy mode disables settings sources. Forward approved servers privately,
+// and load only the skills subtree of each plugin, never its settings or hooks.
+func (c *Config) prepareClaude(dir string) error {
+	for i, root := range c.claudeSkillRoots() {
+		skills := filepath.Join(root, "skills")
 		name := filepath.Base(filepath.Dir(root))
 		path := filepath.Join(dir, "native-plugins", name+"-"+strconv.Itoa(i))
 		if err := os.MkdirAll(filepath.Join(path, ".claude-plugin"), 0700); err != nil {

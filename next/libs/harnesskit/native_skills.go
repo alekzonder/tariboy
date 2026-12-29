@@ -34,7 +34,7 @@ func (c Config) NativeSkillDirs() (home map[string][]string, project []string) {
 			local = []string{".agents"}
 		case "claude":
 			roots = []string{profile("CLAUDE_CONFIG_DIR", ".claude")}
-			roots = append(roots, c.claudePluginRoots(false)...)
+			roots = append(roots, c.claudeSkillRoots()...)
 			local = []string{".claude"}
 		case "opencode":
 			roots = []string{filepath.Join(profile("XDG_CONFIG_HOME", ".config"), "opencode"), filepath.Join(base, ".agents"), filepath.Join(base, ".claude")}

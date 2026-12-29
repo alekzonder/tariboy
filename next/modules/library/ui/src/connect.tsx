@@ -13,6 +13,7 @@ import {
   libraryList,
   prepareResource,
   sameResource,
+  harnessName,
   threadConfigure,
   threadEnvironment,
   type Entry,
@@ -99,7 +100,10 @@ function Existing({
   if (members.some((m) => sameResource(m, entry)))
     return <Button onClick={open}>Open thread</Button>;
   if (
-    members.some((m) => m.name === entry.name && m.ref.kind === entry.ref.kind)
+    members.some(
+      (m) =>
+        harnessName(m) === harnessName(entry) && m.ref.kind === entry.ref.kind,
+    )
   )
     return (
       <p role="alert">
