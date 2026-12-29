@@ -8,7 +8,7 @@ import (
 	"io"
 )
 
-const Version = "1.1.0"
+const Version = "1.2.0"
 
 type SchemaAttachmentBatch struct {
 	BatchId   string                 `json:"batch_id"`

@@ -14,7 +14,7 @@ import (
 )
 
 const CoreVersion = "1.17.0"
-const Version = "1.1.0"
+const Version = "1.2.0"
 const Ref = "#/components/schemas/"
 
 type Source struct {

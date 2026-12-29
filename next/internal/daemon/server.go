@@ -37,6 +37,9 @@ type instance struct {
 func (d instance) endpoint(access transport.Access, stop context.CancelFunc) (*transport.Server, error) {
 	var err error
 	var app *api.API
+	if access.Kind == transport.Admin && d.settings != nil && d.settings.Log != nil {
+		d.logger = d.settings.Log.Logger
+	}
 	if access.Recovery {
 		app = &api.API{Registry: new(rpckit.Registry)}
 		err = rpckit.Register(app.Registry, "daemon.status", func(context.Context, struct{}) (api.Identity, error) { return d.identity, nil })

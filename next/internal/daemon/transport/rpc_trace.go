@@ -30,7 +30,7 @@ func (s *Server) traceRPC(ctx context.Context, method, requestID string) (contex
 		ctx = rpckit.WithTraceparent(ctx, "")
 	}
 	settings := s.access.Settings
-	if settings == nil || !settings.Telemetry.Policy().Tracing || s.access.Recovery {
+	if settings == nil || !settings.Telemetry.Policy().Tracing || s.access.Recovery || s.access.Kind == Admin {
 		return ctx, nil
 	}
 	if parent != "" {
@@ -54,12 +54,13 @@ func (s *Server) traceRPC(ctx context.Context, method, requestID string) (contex
 		defer span.End()
 		outcome := "success"
 		switch {
-		case errors.Is(err, context.Canceled):
+		case err == nil:
+		case errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled):
 			outcome = "canceled"
-		case errors.Is(err, context.DeadlineExceeded):
+		case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
 			outcome = "timeout"
 			span.SetStatus(codes.Error, outcome)
-		case err != nil:
+		default:
 			outcome = "error"
 			span.SetStatus(codes.Error, outcome)
 		}
