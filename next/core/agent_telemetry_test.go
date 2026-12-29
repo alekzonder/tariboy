@@ -87,6 +87,17 @@ func TestAgentTelemetry(t *testing.T) {
 	if !slices.Contains(spans["core.iteration.start"].Attributes(), attribute.String("iteration_id", it.ID)) || !slices.Contains(spans["core.iteration.recover"].Attributes(), attribute.String("iteration_id", it.ID)) {
 		t.Fatal("missing iteration ID on start or recovery")
 	}
+	var instance attribute.KeyValue
+	for _, a := range spans["core.iteration.reserve"].Attributes() {
+		if a.Key == "agent_instance_id" {
+			instance = a
+		}
+	}
+	for _, op := range []string{"create", "start", "stop", "remove"} {
+		if !slices.Contains(spans["core.agent."+op].Attributes(), instance) {
+			t.Errorf("missing instance on %s", op)
+		}
+	}
 	start := spans["core.iteration.start"].SpanContext()
 	for _, stage := range []string{"reserve", "prepare", "launch"} {
 		s := spans["core.iteration."+stage]

@@ -2,12 +2,15 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/next/core/internal/agent"
+	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -47,6 +50,11 @@ func (r *Runtime) beginAt(ctx context.Context, start time.Time, name string, att
 	}
 	return ctx, func(err error) {
 		outcome := diagnosticOutcome(err)
+		if outcome == "error" {
+			reason := diagnosticReason(err)
+			r.annotate(ctx, attribute.String("reason", reason))
+			fields = append(fields, "reason", reason)
+		}
 		if span != nil {
 			span.SetAttributes(attribute.String("outcome", outcome))
 			if outcome == "error" || outcome == "timeout" {
@@ -95,5 +103,41 @@ func (r *Runtime) annotate(ctx context.Context, attrs ...attribute.KeyValue) {
 func (r *Runtime) event(ctx context.Context, name string) {
 	if r.opts.TracerProvider != nil {
 		trace.SpanFromContext(ctx).AddEvent(name)
+	}
+}
+
+func diagnosticReason(err error) string {
+	switch {
+	case errors.Is(err, harnesskit.ErrSessionLost):
+		return "session_lost"
+	case errors.Is(err, harnesskit.ErrInvalid):
+		return "invalid"
+	case errors.Is(err, harnesskit.ErrUnsupported):
+		return "unsupported"
+	case errors.Is(err, harnesskit.ErrClosed):
+		return "closed"
+	case errors.Is(err, sql.ErrNoRows):
+		return "not_found"
+	default:
+		return "internal"
+	}
+}
+
+// The caller holds the runtime lock across lookup and mutation.
+func (s *Agents) getForChange(ctx context.Context, name string) (Agent, error) {
+	a, err := s.Get(ctx, name)
+	if err == nil {
+		s.annotateInstance(ctx, name)
+	}
+	return a, err
+}
+
+func (s *Agents) annotateInstance(ctx context.Context, name string) {
+	if s.r.opts.TracerProvider == nil || !trace.SpanFromContext(ctx).IsRecording() {
+		return
+	}
+	var id string
+	if storage.Scan(ctx, s.r.store.DB, agent.WithGrants(name).Select("agents.instance"), &id) == nil {
+		s.r.annotate(ctx, attribute.String("agent_instance_id", id))
 	}
 }
