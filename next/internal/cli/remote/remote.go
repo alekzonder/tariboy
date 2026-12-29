@@ -56,7 +56,7 @@ func (b Binding) Run(ctx context.Context, c config.Config, p map[string]any, opt
 		return watch(ctx, cl, method, params, func(data json.RawMessage) error { return enc.Encode(data) })
 	}
 	if b.Definition.Model == "operation" || b.Definition.Path == "operation.follow" || b.Definition.Path == "operation.logs" {
-		o := observer{Options: opt, client: cl, params: rawParams, out: out, progress: diagnostics, enc: enc}
+		o := observer{Options: opt, client: cl, config: c, params: rawParams, out: out, progress: diagnostics, enc: enc}
 		return o.run(ctx, b, p, in)
 	}
 	var result json.RawMessage

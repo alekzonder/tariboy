@@ -329,6 +329,9 @@ func TestFollowReconnect(t *testing.T) {
 	r.SetFallback(func(ctx context.Context, method string, p json.RawMessage) (any, error) {
 		switch method {
 		case "daemon.watch":
+			if (rpckit.Traceparent(ctx) != "") != (attempts.Load() > 0) {
+				t.Error("watch did not follow new server policy")
+			}
 			peer := rpckit.PeerFromContext(ctx)
 			if attempts.Add(1) == 1 {
 				go peer.Close()
@@ -336,6 +339,9 @@ func TestFollowReconnect(t *testing.T) {
 			}
 			return true, peer.Notify(ctx, "daemon.changed", json.RawMessage(`{"id":"cli","result":{"id":7,"status":"succeeded","seq":3,"result":{"count":3}}}`))
 		case "daemon.operation.inspect":
+			if rpckit.Traceparent(ctx) == "" {
+				t.Error("missing parent during reconciliation")
+			}
 			return json.RawMessage(`{"id":7,"status":"running","seq":1,"stage":"Counting"}`), nil
 		case "daemon.operation.logs":
 			if strings.Contains(string(p), `"after":1`) {
@@ -353,7 +359,23 @@ func TestFollowReconnect(t *testing.T) {
 	defer cancel()
 	b := Binding{}
 	b.Definition.Path = "operation.follow"
-	err := b.Run(ctx, server(t, r), map[string]any{"id": int64(7)}, Options{Machine: true}, nil, &out, &diag)
+	c := isolated(t)
+	mux := http.NewServeMux()
+	mux.Handle("/rpc", r)
+	mux.HandleFunc("GET /telemetry", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"instance":"daemon.%d","tracing":%t,"logs":false}`, attempts.Load(), attempts.Load() > 0)
+	})
+	mux.HandleFunc("POST /telemetry", func(w http.ResponseWriter, q *http.Request) {
+		if q.Header.Get("X-Tariboy-Instance") != "daemon.1" {
+			t.Error("wrong generation")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	t.Setenv("TARIBOY_RPC_URL", srv.URL+"/rpc")
+	c.Mode, c.Listen = "local", srv.Listener.Addr().String()
+	err := b.Run(ctx, c, map[string]any{"id": int64(7)}, Options{Machine: true}, nil, &out, &diag)
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if err != nil || attempts.Load() != 2 || diag.Len() != 0 || len(lines) != 4 {
 		t.Fatal(err, attempts.Load(), out.String(), diag.String())

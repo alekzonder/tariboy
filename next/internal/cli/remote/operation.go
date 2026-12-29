@@ -145,7 +145,9 @@ func (o *observer) observe(ctx context.Context) (op.Operation, error) {
 			return result, err
 		}
 		// A broken watch may have lost the terminal notification. Reconcile before resubscribing.
-		if o.conn != nil && errors.Is(err, net.ErrClosed) {
+		if o.conn == nil {
+			o.client = observeCommand(ctx, o.config, o.client.HTTPClient)
+		} else if errors.Is(err, net.ErrClosed) {
 			if err := Reconnect(ctx, o.config, o.conn); err != nil {
 				return result, err
 			}
