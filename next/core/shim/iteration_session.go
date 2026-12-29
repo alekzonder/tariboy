@@ -39,7 +39,8 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var h harnesskit.Harness
-	srv := sessionServer{target: c.SessionTarget, listener: ln, iteration: ctx, cancelIteration: cancel}
+	ctx, b := c.Telemetry.open(ctx)
+	srv := sessionServer{telemetry: b, target: c.SessionTarget, listener: ln, iteration: ctx, cancelIteration: cancel}
 	// A final notification can immediately follow a steering acknowledgment.
 	defer func() {
 		ln.Close()
@@ -60,7 +61,7 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 		}
 	}()
 	c.Config.Iteration = true
-	h, err = startSession(ctx, c.Config)
+	h, err = srv.start(ctx, c.Config)
 	if err != nil {
 		return err
 	}
@@ -84,8 +85,14 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 		return err
 	}
 	res.Delivery, res.TerminationReason = "unknown", "delivery uncertain"
+	sendCtx, end := b.Begin(ctx, "shim.harness.send")
+	if b != nil {
+		srv.turn.start(sendCtx, b, 0, "")
+	}
 	err = h.Send(c.Prompt)
+	end(err)
 	if err != nil {
+		srv.turn.finish(err)
 		if errors.Is(err, harnesskit.ErrRejected) || errors.Is(err, harnesskit.ErrInvalid) {
 			res.Delivery, res.TerminationReason = "rejected", "prompt rejected"
 		}
@@ -103,10 +110,16 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 	srv.replies.Lock()
 	srv.h = h
 	srv.replies.Unlock()
-	return waitIterationTurn(h, c.Dir, res, &srv.log)
+	err = waitIterationTurn(h, c.Dir, res, &srv)
+	if err != nil {
+		srv.turn.finish(err)
+	} else {
+		srv.turn.finish(turnError(res.TerminationReason))
+	}
+	return err
 }
 
-func waitIterationTurn(h harnesskit.Harness, dir string, res *IterationResult, log *sessionLog) error {
+func waitIterationTurn(h harnesskit.Harness, dir string, res *IterationResult, log interface{ add(harnesskit.Event) }) error {
 	ask := h.Capabilities().PermissionMode == "ask"
 	for event := range h.Events() {
 		log.add(event)

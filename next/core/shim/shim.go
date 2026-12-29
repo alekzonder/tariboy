@@ -22,6 +22,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core/internal/logindex"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
 	"golang.org/x/sys/unix"
 )
 
@@ -157,6 +158,7 @@ func readTmuxExitStatus(path string) (int, error) {
 }
 
 type processShim struct {
+	telemetry         *observe.Buffer
 	iterationID       string
 	mu                sync.Mutex
 	h                 harnesskit.Harness
@@ -584,7 +586,8 @@ func waitTmuxLog(dir, logPath string) {
 }
 
 func runProcess(ctx context.Context, c SessionConfig) error {
-	s := &processShim{iterationID: c.Run, iterationDir: c.Dir, startedAt: formatTime(time.Now())}
+	ctx, buffer := c.Telemetry.open(ctx)
+	s := &processShim{telemetry: buffer, iterationID: c.Run, iterationDir: c.Dir, startedAt: formatTime(time.Now())}
 	cfg := c.Config
 	terminal := harnesskit.DescribeMode(cfg.Mode).Terminal
 	logPath := filepath.Join(c.Dir, "logs", "harness.stdout.log")
@@ -605,13 +608,15 @@ func runProcess(ctx context.Context, c SessionConfig) error {
 		defer stderr.Close()
 		cfg.Stdout, cfg.Stderr = stdout, stderr
 	}
+	launch, end := buffer.Begin(ctx, "shim.process.start")
 	h, err := harnesskit.New(cfg)
 	if err != nil {
+		end(err)
 		return err
 	}
 	defer h.Close()
 	s.h = h
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(launch)
 	defer cancel()
 	s.watchdog = newDeadlineWatchdog(c.Deadline, func() {
 		s.mu.Lock()
@@ -622,13 +627,18 @@ func runProcess(ctx context.Context, c SessionConfig) error {
 	defer s.watchdog.Stop()
 	stopRPC, err := serveRPC(c.Socket, s)
 	if err != nil {
+		end(err)
 		logShim(c.Dir, "ERROR bind shim rpc socket")
 		return err
 	}
 	defer stopRPC()
 	defer context.AfterFunc(ctx, func() { h.Cancel() })()
 	res := &IterationResult{IterationID: c.Run, ExitCode: -1}
-	if err = h.Start(ctx); err != nil {
+	start, finish := buffer.Begin(ctx, "shim.harness.start")
+	err = h.Start(start)
+	finish(err)
+	end(err)
+	if err != nil {
 		res.TerminationReason = "harness startup failed"
 	} else {
 		st := h.Status()

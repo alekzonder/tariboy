@@ -25,6 +25,7 @@ func (r *Runtime) begin(ctx context.Context, name string, attrs ...attribute.Key
 }
 
 func (r *Runtime) beginAt(ctx context.Context, start time.Time, name string, attrs ...attribute.KeyValue) (context.Context, func(error)) {
+	ctx = r.shimContext(ctx)
 	logger, provider := r.opts.Logger, r.opts.TracerProvider
 	debug := logger != nil && logger.Enabled(ctx, slog.LevelDebug)
 	if provider == nil && !debug {

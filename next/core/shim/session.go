@@ -16,10 +16,12 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
 )
 
 type SessionTarget struct{ Owner, Run, Socket string }
 type SessionConfig struct {
+	Telemetry *Telemetry `json:",omitempty"`
 	SessionTarget
 	Config        harnesskit.Config
 	Dir, ProxyURL string
@@ -30,6 +32,7 @@ type SessionConfig struct {
 	Deadline      time.Time
 }
 type SessionRequest struct {
+	Traceparent                                  string `json:",omitempty"`
 	Cursor                                       string `json:",omitempty"`
 	TitleBytes                                   int    `json:",omitempty"` // First prompt without the attachment suffix.
 	RequestID                                    string `json:",omitempty"`
@@ -38,10 +41,11 @@ type SessionRequest struct {
 	After                                        uint64
 }
 type SessionReply struct {
-	Next                                string  `json:",omitempty"`
-	Paged                               bool    `json:",omitempty"`
-	ClientRequestID                     string  `json:",omitempty"`
-	NativeTitle                         *string `json:",omitempty"`
+	Telemetry                           json.RawMessage `json:",omitempty"`
+	Next                                string          `json:",omitempty"`
+	Paged                               bool            `json:",omitempty"`
+	ClientRequestID                     string          `json:",omitempty"`
+	NativeTitle                         *string         `json:",omitempty"`
 	Owner, Run, SessionID, State, Error string
 	PID                                 int
 	Resume, History                     harnesskit.Support
@@ -95,14 +99,22 @@ func (t SessionTarget) Call(ctx context.Context, q SessionRequest) (SessionReply
 	defer c.Close()
 	defer context.AfterFunc(ctx, func() { c.Close() })()
 	q.Owner, q.Run = t.Owner, t.Run
-	data, err := json.Marshal(q)
+	q.Traceparent = ""
+	if sessionActions[q.Method] != "" {
+		q.Traceparent = Traceparent(ctx)
+	}
+	data, err := q.marshal(sessionFrame)
 	if err != nil || len(data) >= sessionFrame {
 		return r, harnesskit.ErrInvalid
 	}
 	if _, err = c.Write(append(data, '\n')); err != nil {
 		return r, harnesskit.ErrClosed
 	}
-	if json.NewDecoder(io.LimitReader(c, sessionFrame)).Decode(&r) != nil || r.Owner != t.Owner || r.Run != t.Run {
+	limit := int64(sessionFrame)
+	if q.Method == telemetryMethod {
+		limit = 65 << 10
+	}
+	if json.NewDecoder(io.LimitReader(c, limit)).Decode(&r) != nil || r.Owner != t.Owner || r.Run != t.Run {
 		return SessionReply{}, harnesskit.ErrClosed
 	}
 	// A shim from before send-idle rejects unknown commands as invalid.
@@ -190,6 +202,8 @@ func runSession(ctx context.Context, c SessionConfig) error {
 }
 
 type sessionServer struct {
+	telemetry       *observe.Buffer
+	turn            sessionTurn
 	cache           harnesskit.HistoryCache
 	h               harnesskit.Harness
 	target          SessionTarget
@@ -221,15 +235,17 @@ func serveSession(ctx context.Context, c SessionConfig, result *SessionReply) er
 		return err
 	}
 	defer ln.Close()
-	h, err := startSession(ctx, c.Config)
+	ctx, b := c.Telemetry.open(ctx)
+	s := sessionServer{target: c.SessionTarget, listener: ln, telemetry: b,
+		requireIdle: len(c.Config.MCP) > 0 || len(c.Config.Skills.SkillNames)+len(c.Config.Skills.Env)+len(c.Config.Skills.Args) > 0}
+	h, err := s.start(ctx, c.Config)
 	if err != nil {
 		return err
 	}
 	defer h.Close()
 	result.SessionID = h.Status().SessionID
 	result.Resume, result.History = h.Capabilities().Resume, h.Capabilities().History
-	s := sessionServer{h: h, target: c.SessionTarget, listener: ln,
-		requireIdle: len(c.Config.MCP) > 0 || len(c.Config.Skills.SkillNames)+len(c.Config.Skills.Env)+len(c.Config.Skills.Args) > 0}
+	s.h = h
 	s.log.touch()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -238,7 +254,7 @@ func serveSession(ctx context.Context, c SessionConfig, result *SessionReply) er
 	go func() {
 		defer close(drained)
 		for e := range h.Events() {
-			s.log.add(e)
+			s.add(e)
 		}
 		ln.Close()
 	}()
@@ -256,6 +272,7 @@ func serveSession(ctx context.Context, c SessionConfig, result *SessionReply) er
 	<-drained
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.turn.finish(harnesskit.ErrClosed)
 	if s.stopping {
 		result.State = "unloaded"
 	}
@@ -307,7 +324,7 @@ func (s *sessionServer) handle(c net.Conn) {
 	}
 }
 
-func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
+func (s *sessionServer) execute(ctx context.Context, q SessionRequest, r *SessionReply) error {
 	h := s.h
 	if s.cancelIteration != nil && q.Method == "cancel" {
 		s.cancelIteration()
@@ -322,13 +339,15 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 	}
 	if q.Method == "history-page" {
 		r.Paged = true
-		page, err := s.historyPage(q.Cursor)
-		r.Events, r.Next = page.Events, page.Next
-		return err
+		return s.harness(ctx, "history", func() error {
+			page, err := s.historyPage(q.Cursor)
+			r.Events, r.Next = page.Events, page.Next
+			return err
+		})
 	}
 	if s.cancelIteration != nil {
 		if q.Method != "history" {
-			return s.iterationInput(q)
+			return s.harness(ctx, sessionActions[q.Method], func() error { return s.iterationInput(q) })
 		}
 		if h.Capabilities().ExclusiveHistory {
 			return harnesskit.ErrBusy
@@ -341,7 +360,7 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 	if s.stopping {
 		return harnesskit.ErrBusy
 	}
-	return s.dispatchLocked(q, r)
+	return s.harness(ctx, sessionActions[q.Method], func() error { return s.dispatchLocked(q, r) })
 }
 
 func (s *sessionServer) dispatchLocked(q SessionRequest, r *SessionReply) error {

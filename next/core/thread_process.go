@@ -155,7 +155,7 @@ func (s *Threads) SendKeys(ctx context.Context, id, run string, items []harnessk
 	if err != nil {
 		return err
 	}
-	return execution.SendKeys(spec, items)
+	return execution.SendKeys(s.r.shimContext(ctx), spec, items)
 }
 func (s *Threads) Attach(ctx context.Context, id, run string, cols, rows int) (net.Conn, error) {
 	spec, err := s.terminal(ctx, id, run)
@@ -169,7 +169,7 @@ func (s *Threads) Resize(ctx context.Context, id, run string, cols, rows int) er
 	if err != nil {
 		return err
 	}
-	return execution.Resize(spec, cols, rows)
+	return execution.Resize(s.r.shimContext(ctx), spec, cols, rows)
 }
 
 // Logs reads the current run or, after exit, the last run's private journal.

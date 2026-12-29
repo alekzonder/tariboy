@@ -138,6 +138,12 @@ func (s *Threads) observe(ctx context.Context, t Thread, recovering bool) error 
 	if err != nil {
 		return err
 	}
+	if active && !recovering && s.r.shimPolls != nil {
+		select {
+		case s.r.shimPolls <- shimPoll{target: spec.Target(), session: spec.Features().Session}:
+		default:
+		}
+	}
 	if active && t.Reason == "canceled" && !recovering && (t.Agent != "" || t.process()) {
 		return execution.Cancel(ctx, spec)
 	}

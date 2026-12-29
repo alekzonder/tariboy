@@ -161,7 +161,7 @@ func clientAttrs(attrs map[string]any) bool {
 var clientActions = map[string][]string{
 	"shim.session":  {"start", "send", "steer", "respond", "cancel", "unload", "history", "fork", "ready"},
 	"shim.process":  {"start", "send", "cancel", "resize", "kill"},
-	"shim.harness":  {"prepare", "start", "send", "steer", "respond", "cancel", "history", "wait"},
+	"shim.harness":  {"prepare", "start", "send", "steer", "respond", "cancel", "history", "wait", "first", "turn"},
 	"provider.rpc":  {"call", "start", "stop", "stream"},
 	"tool.rpc":      {"call", "mail", "invoke"},
 	"web.rpc":       {"call"},

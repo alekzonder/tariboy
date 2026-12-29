@@ -69,6 +69,7 @@ func launch(ctx context.Context, s SessionSpec, spec *Spec) error {
 	if session {
 		s.Prompt = prompt
 	}
+	s.Telemetry = shim.Bootstrap(ctx)
 	data, err := json.Marshal(s.SessionConfig)
 	if err != nil {
 		return err

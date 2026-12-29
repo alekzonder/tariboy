@@ -97,7 +97,7 @@ func (s *Iterations) SendKeys(ctx context.Context, id string, items []harnesskit
 	if err != nil {
 		return err
 	}
-	return execution.SendKeys(spec, items)
+	return execution.SendKeys(ctx, spec, items)
 }
 
 type IterationHistory struct {
