@@ -68,6 +68,7 @@ type responsesSocket struct {
 	lease    *goqu.SelectDataset
 	secrets  []string
 	active   *Call
+	obs      *observation
 	usage    counts
 	deadline <-chan time.Time
 }
@@ -170,6 +171,7 @@ func (s *responsesSocket) begin(ctx context.Context, model string, data []byte) 
 	if call.Bodies {
 		call.Request = data
 	}
+	s.obs = p.observe(call.Owner, true)
 	s.active, s.deadline = &call, time.After(client.Timeout)
 	return true
 }
@@ -178,6 +180,7 @@ func (s *responsesSocket) response(ctx context.Context, data []byte) bool {
 	if s.active == nil {
 		return json.Valid(data)
 	}
+	s.obs.received(len(data))
 	if s.active.Bodies {
 		w := capture{s.active}
 		w.Write([]byte("data: "))
@@ -212,6 +215,8 @@ func (s *responsesSocket) finish(ctx context.Context, status string) bool {
 	}
 	s.usage = counts{}
 	p.finalize(ctx, s.token, call, s.secrets...)
+	s.obs.finish(call)
+	s.obs = nil
 	if agent := call.Owner.Agent; agent != "" && (p.cfg.AgentBudget > 0 || p.cfg.IterationBudget > 0) {
 		p.busy.Delete(agent)
 	}

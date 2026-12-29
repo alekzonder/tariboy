@@ -18,7 +18,7 @@ import (
 // Keep the export catalog closed even when a caller supplies a dynamic message.
 func diagnosticName(s string) bool {
 	switch s {
-	case "system", "daemon", "rpc", "operation", "operations", "core",
+	case "proxy", "proxy.request", "proxy.first_byte", "system", "daemon", "rpc", "operation", "operations", "core",
 		"listening", "stopping", "Operation cleanup incomplete", "authentication", "RPC request",
 		"operation.canceled", "Operation canceled", "operation.result_too_large", "operation.interrupted", "operation.storage_error",
 		"module.invalid_result", "request_failed", "harness.permission_mode", "image.not_found", "image.registry_failed",

@@ -24,6 +24,7 @@ import (
 )
 
 type Config struct {
+	Observe         Observer                                 `json:"-" yaml:"-"`
 	RecoverListener func(token string) (net.Listener, error) `json:"-" yaml:"-"`
 	VerifyPeer      func(token, peer, addr string) bool      `json:"-" yaml:"-"`
 	// AutoPricing estimates model costs when neither explicit rate is set.

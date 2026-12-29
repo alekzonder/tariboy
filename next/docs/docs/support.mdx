@@ -121,6 +121,16 @@ For commands run by agents, start with the iteration ID on
 socket. Discovery and submission each have a 100 ms timeout. A failure
 can drop diagnostics. It never triggers a retry of the command.
 
+To inspect model latency, search for `proxy.request` by `thread_id` for
+a standalone session or by `iteration_id` for an agent. The proxy uses its
+verified lease, so a call from an external harness starts its own trace.
+Each HTTP request or accepted WebSocket turn gets one span. Compare
+`attrs.first_byte_ms` and `duration_ms`. The `proxy.first_byte` event marks
+the first response payload, which can include metadata before model text.
+The field is absent if no payload arrived. Check `attrs.bytes`,
+`attrs.proxy_status` and the upstream `attrs.http_status` when available.
+The proxy's transcript and accounting settings remain independent.
+
 The private files rotate independently under the system log limits.
 Each sink accepts debug, info, warn and error. The longest matching
 dotted prefix in its own `components` mapping wins. The example sends

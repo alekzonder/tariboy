@@ -2,7 +2,7 @@ module github.com/alekzonder/tariboy/next/libs/moduleproto
 
 go 1.26.3
 
-require github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261229201007-2a73568654ab
+require github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261229202525-2e0a0691c882
 
 require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect

@@ -64,8 +64,18 @@ func checkContinuation(t *testing.T, provider string) {
 	}))
 	defer upstream.Close()
 
-	p := start(t, filepath.Join(t.TempDir(), "state"), Config{TranscriptBodies: true})
-	owner := Owner{Thread: "a"}
+	owner := Owner{Thread: "thread_11111111-2222-3333-4444-555555555555"}
+	turns := make(chan chan Progress, 4)
+	cfg := Config{TranscriptBodies: true}
+	cfg.Observe = func(thread, iteration string, socket bool) func(Progress) {
+		if thread != owner.Thread || iteration != "" || !socket {
+			t.Error("wrong socket identity")
+		}
+		turn := make(chan Progress, 4)
+		turns <- turn
+		return func(progress Progress) { turn <- progress }
+	}
+	p := start(t, filepath.Join(t.TempDir(), "state"), cfg)
 	endpoint := responsesEndpoint(t, p, owner, provider, upstream.URL)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -85,6 +95,13 @@ func checkContinuation(t *testing.T, provider string) {
 		_, event, err := conn.Read(ctx)
 		if err != nil || !strings.Contains(string(event), "response.completed") {
 			t.Fatalf("response %d: %s (%v)", i, event, err)
+		}
+		if len(turns) != 1 {
+			t.Fatal("expected one observer per turn")
+		}
+		turn := <-turns
+		if len(turn) != 2 || <-turn != (Progress{First: true}) || <-turn != (Progress{Status: "ok", Bytes: int64(len(event)), HTTPStatus: 101}) {
+			t.Fatal("invalid progress sequence")
 		}
 	}
 	usage, err := p.UsageOwner(ctx, owner)

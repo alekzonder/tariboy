@@ -5,8 +5,8 @@ go 1.26.3
 require (
 	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261220053504-c4bc4739838a
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261223083140-955438a066ec
-	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261229201007-2a73568654ab
-	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261229201007-2a73568654ab
+	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261229202525-2e0a0691c882
+	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261229202525-2e0a0691c882
 	github.com/doug-martin/goqu/v9 v9.19.0
 	github.com/google/uuid v1.6.0
 	github.com/pressly/goose/v3 v3.27.1
