@@ -98,8 +98,9 @@ and discards pending diagnostics at disconnect. Failed uploads are not retried.
 For `tariboy` commands and the built-in TUI, look for `operator.cli`.
 Follow `cli.rpc.call` to `rpc.core.iteration.start` or `rpc.core.thread.send`
 and then the matching Core span. A `cli.stream.subscribe` span measures
-subscription setup. A raw command checks the selected server's policy
-once per invocation. A workspace checks on SDK discovery and reconnect.
+subscription setup. Raw commands check server policy at connection setup,
+including module discovery and watch recovery. A workspace checks on
+SDK discovery and reconnect.
 Policy checks and uploads each allow 150 ms. Canceled calls and those
 with one second or less remaining can lack client records. Local file
 commands, admin and recovery endpoints do not collect client spans.

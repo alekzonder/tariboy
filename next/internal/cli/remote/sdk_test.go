@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -64,6 +65,9 @@ func TestAdminSDK(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	c.AdminListen = srv.Listener.Addr().String()
+	if err := Builtins(nil)["agent list"].Run(t.Context(), c, nil, Options{}, nil, io.Discard, io.Discard); err == nil {
+		t.Fatal("expected raw admin rejection")
+	}
 	conn, err := SDK(c)
 	if err != nil {
 		t.Fatal(err)
