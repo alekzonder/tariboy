@@ -36,9 +36,15 @@ func TestToolTelemetry(t *testing.T) {
 			t.Error("wrong channel or private data")
 		}
 		var records []struct {
-			SpanID string `json:"span_id"`
+			IterationID string `json:"iteration_id"`
+			SpanID      string `json:"span_id"`
 		}
 		if json.Unmarshal(data, &records) == nil && len(records) > 0 {
+			for _, row := range records {
+				if row.IterationID != id {
+					t.Error("missing verified iteration")
+				}
+			}
 			parent.Store(records[0].SpanID)
 		}
 		received.Add(1)
@@ -95,6 +101,7 @@ func TestToolTelemetry(t *testing.T) {
 	request("mail", "secret", "", 200)
 	request("other.tool", "secret", batch, 403)
 	request("core.tool.list", "secret", batch, 400)
+	request("mail", "secret", `[{"name":"tool.rpc.mail","iteration_id":"iter_11111111-2222-3333-4444-666666666666"}]`, 400)
 	request("mail", "secret", strings.Repeat("X", 65537), 413)
 	c := observe.NewToolClient(r.toolPath(id), "secret")
 	defer c.Close()

@@ -44,7 +44,8 @@ func toolAction(method string, params any) (string, string) {
 func (c *ToolClient) Call(ctx context.Context, method string, params, result any) error {
 	grant, action := toolAction(method, params)
 	var policy Policy
-	if grant != "" {
+	deadline, limited := ctx.Deadline()
+	if grant != "" && (!limited || time.Until(deadline) > 200*time.Millisecond) {
 		policy = c.telemetry(ctx, grant, nil)
 	}
 	b := New("tool", policy)
@@ -91,4 +92,29 @@ func (c *ToolClient) telemetry(ctx context.Context, grant string, data []byte) P
 		return Policy{}
 	}
 	return policy
+}
+
+// BindTool accepts only the granted action and adds the iteration from
+// the authenticated socket. The host still validates the full batch.
+func BindTool(data []byte, action, id string) []byte {
+	var rows []struct {
+		record
+		IterationID string `json:"iteration_id"`
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if d.Decode(&rows) != nil || len(rows) == 0 || len(rows) > 64 || len(bytes.TrimSpace(data[d.InputOffset():])) != 0 {
+		return nil
+	}
+	for i, r := range rows {
+		if r.IterationID != "" || !(r.Name == action && r.Message == "" || r.Name == "" && r.Message == action) {
+			return nil
+		}
+		rows[i].IterationID = id
+	}
+	out, err := json.Marshal(rows)
+	if err != nil || len(out) > 64<<10 {
+		return nil
+	}
+	return out
 }
