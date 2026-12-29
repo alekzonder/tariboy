@@ -1,7 +1,7 @@
 import { ThreadNotifications } from "../features/threads/api";
 import { Studio, type StudioOptions } from "./studio";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Bell, Search, Settings2 } from "lucide-react";
+import { Bell, Search, Settings2, TriangleAlert } from "lucide-react";
 import {
   WorkspaceShell,
   EmptyState,
@@ -152,20 +152,23 @@ export function Workbench({
       onClick={() => open("settings")}
     />
   );
-  const notices = (
-    <>
-      {!!modules?.messages.length && (
-        <div role="status">
-          {modules.messages.map((message) => (
-            <p key={message}>{message}</p>
-          ))}
-          {modules.reload && (
-            <Button onClick={() => location.reload()}>Reload</Button>
-          )}
-        </div>
-      )}
-    </>
-  );
+  const notices = modules &&
+    (modules.refreshFailed || modules.messages.length > 0) && (
+      <div role="status">
+        {modules.refreshFailed && (
+          <p className="module-refresh-warning">
+            <TriangleAlert aria-hidden size={16} />
+            Could not refresh UI modules.
+          </p>
+        )}
+        {modules.messages.map((message) => (
+          <p key={message}>{message}</p>
+        ))}
+        {modules.reload && (
+          <Button onClick={() => location.reload()}>Reload</Button>
+        )}
+      </div>
+    );
   const content = (
     <>
       {recovering.length > 0 && (
