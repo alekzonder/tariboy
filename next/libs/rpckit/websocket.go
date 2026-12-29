@@ -23,17 +23,19 @@ func PeerFromContext(ctx context.Context) *Peer {
 
 // Peer is a full duplex connection. Only the read loop consumes frames.
 type Peer struct {
-	conn          *websocket.Conn
-	registry      *Registry
-	ctx           context.Context
-	cancel        context.CancelFunc
-	next          atomic.Uint64
-	send          chan []byte
-	inbound       atomic.Int32
-	mu            sync.Mutex
-	pending       map[string]chan response
-	active        map[string]context.CancelFunc
-	subscriptions map[string]chan json.RawMessage
+	conn               *websocket.Conn
+	registry           *Registry
+	ctx                context.Context
+	cancel             context.CancelFunc
+	next               atomic.Uint64
+	send               chan []byte
+	bestEffort         chan []byte
+	handlingBestEffort atomic.Bool
+	inbound            atomic.Int32
+	mu                 sync.Mutex
+	pending            map[string]chan response
+	active             map[string]context.CancelFunc
+	subscriptions      map[string]chan json.RawMessage
 }
 
 type acceptKey struct{}
@@ -72,6 +74,9 @@ func start(ctx context.Context, conn *websocket.Conn, r *Registry) *Peer {
 		active:        make(map[string]context.CancelFunc),
 		subscriptions: make(map[string]chan json.RawMessage),
 	}
+	if method, _ := ctx.Value(bestEffortKey{}).(string); method != "" {
+		p.bestEffort = make(chan []byte, 1)
+	}
 	p.ctx, p.cancel = context.WithCancel(context.WithValue(ctx, peerKey{}, p))
 	go p.read()
 	go p.write()
@@ -86,14 +91,6 @@ func (p *Peer) Close() error {
 }
 
 func (p *Peer) enqueue(v any) error {
-	err := p.tryEnqueue(v)
-	if err == ErrBusy {
-		p.cancel()
-	}
-	return err
-}
-
-func (p *Peer) tryEnqueue(v any) error {
 	if p.ctx.Err() != nil {
 		return net.ErrClosed
 	}
@@ -105,6 +102,7 @@ func (p *Peer) tryEnqueue(v any) error {
 	case p.send <- b:
 		return nil
 	default:
+		p.cancel()
 		return ErrBusy
 	}
 }
@@ -112,18 +110,23 @@ func (p *Peer) tryEnqueue(v any) error {
 func (p *Peer) write() {
 	defer p.Close()
 	for {
+		var b []byte
 		select {
-		case b := <-p.send:
-			if !Authorized(p.ctx) {
-				return
-			}
-			ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
-			err := p.conn.Write(ctx, websocket.MessageText, b)
-			cancel()
-			if err != nil {
-				return
+		case b = <-p.send:
+		case b = <-p.bestEffort:
+			if len(p.send) > 0 {
+				continue
 			}
 		case <-p.Done():
+			return
+		}
+		if !Authorized(p.ctx) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
+		err := p.conn.Write(ctx, websocket.MessageText, b)
+		cancel()
+		if err != nil {
 			return
 		}
 	}
@@ -216,6 +219,15 @@ func (p *Peer) notification(q request) bool {
 			if cancel := p.active[string(params.ID)]; cancel != nil {
 				cancel()
 			}
+		}
+		return true
+	}
+	if method, _ := p.ctx.Value(bestEffortKey{}).(string); method != "" && q.Method == method {
+		if p.handlingBestEffort.CompareAndSwap(false, true) {
+			go func() {
+				defer p.handlingBestEffort.Store(false)
+				p.registry.dispatch(p.ctx, q)
+			}()
 		}
 		return true
 	}

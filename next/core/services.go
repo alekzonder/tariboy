@@ -207,6 +207,7 @@ func (s *Services) StreamSource(method string, params json.RawMessage) (string, 
 					return nil, rpckit.ErrBusy
 				}
 				in := moduleproto.StreamRead[json.RawMessage]{Caller: moduleproto.Caller{Kind: "operator", Name: "local"}, Params: params, Cursor: c}
+				ctx = rpckit.WithTraceparent(ctx, "")
 				if s.runtime != nil && subscribed.CompareAndSwap(false, true) {
 					var end func(error)
 					ctx, end = s.runtime.beginModule(ctx, "core.module.stream")
@@ -224,18 +225,15 @@ func (r *Runtime) beginModule(ctx context.Context, name string) (context.Context
 	ctx, end := r.begin(ctx, name)
 	if r.opts.ProcessPolicy.Tracing {
 		ctx = rpckit.WithTraceparent(ctx, observe.Parent(ctx))
+	} else {
+		ctx = rpckit.WithTraceparent(ctx, "")
 	}
 	return ctx, end
 }
 
-type moduleClient struct {
-	moduleproto.Client
-	runtime *Runtime
-}
-
-func (c moduleClient) Call(ctx context.Context, method string, params, result any) error {
-	ctx, end := c.runtime.beginModule(ctx, "core.module.event")
-	err := c.Client.Call(ctx, method, params, result)
+func (r *Runtime) deliverModule(ctx context.Context, client moduleproto.Client, event moduleproto.Event) error {
+	ctx, end := r.beginModule(ctx, "core.module.event")
+	err := moduleproto.Deliver(ctx, client, event)
 	end(err)
 	return err
 }

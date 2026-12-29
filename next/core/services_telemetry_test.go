@@ -8,6 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
+	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
@@ -27,7 +28,7 @@ func TestProviderContext(t *testing.T) {
 	}
 	if err := rpckit.Register(&reg, moduleproto.EventMethod, func(ctx context.Context, e moduleproto.Event) (moduleproto.Ack, error) {
 		received <- rpckit.Traceparent(ctx)
-		return moduleproto.Ack{ID: e.ID}, nil
+		return moduleproto.Ack{ID: "1"}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +46,7 @@ func TestProviderContext(t *testing.T) {
 	if _, err := s.Call(ctx, "sample.text.run", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := moduleproto.Deliver(ctx, moduleClient{peer, &r}, moduleproto.Event{ID: "1", Name: "private"}); err != nil {
+	if err := r.deliverModule(ctx, peer, moduleproto.Event{ID: "1", Name: "private"}); err != nil {
 		t.Fatal(err)
 	}
 	spans := rec.Ended()
@@ -59,6 +60,15 @@ func TestProviderContext(t *testing.T) {
 		}
 	}
 
+	if err := r.deliverModule(ctx, peer, moduleproto.Event{ID: "2", Name: "private"}); err == nil || rec.Ended()[2].Status().Code != codes.Error {
+		t.Error("wrong acknowledgment marked successful")
+	}
+	<-received
+	untraced := Runtime{}
+	off, _ := untraced.beginModule(rpckit.WithTraceparent(ctx, observe.Parent(ctx)), "core.module.invoke")
+	if rpckit.Traceparent(off) != "" {
+		t.Error("forwarding disabled parent")
+	}
 	p.Contract.Methods = []rpckit.Method{{Name: "sample.text.run", Stream: &rpckit.Stream{Mode: "persistent"}}}
 	_, source := s.StreamSource("sample.text.run", nil)
 	for i := range 2 {

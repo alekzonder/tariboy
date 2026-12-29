@@ -21,10 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
-	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
 	"github.com/google/uuid"
-	"go.opentelemetry.io/otel/trace"
-	"go.opentelemetry.io/otel/trace/noop"
 )
 
 func Run(parent context.Context, c config.Config, args ...string) error {
@@ -91,20 +88,11 @@ func run(parent context.Context, c config.Config, control *transport.Settings) (
 	// Install the handler after core.Open acquires exclusive ownership and before Start.
 	logger := slog.New(slog.DiscardHandler)
 	opts := core.Options{MailPolicy: c.Mail.Policy, OperationPolicy: policy, BaseDir: c.BaseDir, RuntimeDir: c.RuntimeDir, ShimBin: shim, MailBin: mail, Logger: logger}
-	provider := struct{ trace.TracerProvider }{noop.NewTracerProvider()}
-	if c.Tracing.Enabled {
-		opts.TracerProvider = &provider
-	}
 	signals, err := c.TelemetryOptions()
 	if err != nil {
 		return err
 	}
-	opts.ProcessPolicy = observe.Policy(signals.Policy())
-	if opts.ProcessPolicy.Logs {
-		opts.Collect = func(data []byte, channel string) error {
-			return control.Telemetry.Ingest(data, channel)
-		}
-	}
+	provider := prepareTelemetry(&opts, signals, control)
 	opts.ThreadIdleTimeout = c.ThreadIdleTimeout
 	var proxy *aiproxy.Proxy
 	opts.RemoveAgent = func(ctx context.Context, name string, removeFiles func() error) error {
@@ -149,12 +137,9 @@ func run(parent context.Context, c config.Config, control *transport.Settings) (
 	if err != nil {
 		return err
 	}
-	host, err := openTelemetry(control, log, signals)
+	host, err := openTelemetry(control, log, signals, provider)
 	if err != nil {
 		return err
-	}
-	if control.Telemetry != nil {
-		provider.TracerProvider = control.Telemetry.Provider
 	}
 	*logger = *host.With("component", "core")
 	proxy, err = openProxy(parent, c, r)

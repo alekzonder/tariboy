@@ -98,7 +98,7 @@ func testDelivery(t *testing.T) {
 	life, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var revoked atomic.Bool
-	sub := Subscription{Bus: bus, Consumer: "module:test", Names: []string{name}, Current: func() bool { return !revoked.Load() }, Client: &reg}
+	sub := Subscription{Bus: bus, Consumer: "module:test", Names: []string{name}, Current: func() bool { return !revoked.Load() }, Deliver: func(ctx context.Context, e moduleproto.Event) error { return moduleproto.Deliver(ctx, &reg, e) }}
 	sub.Start(life)
 	send("private")
 	send(name)
