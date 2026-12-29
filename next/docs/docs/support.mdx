@@ -82,6 +82,17 @@ logging:
     max_age_days: 14
 ```
 
+In the Web UI, open **Settings** for the selected server and search for
+`tracing.enabled` under **Tracing & export**. Save the changes and restart
+the daemon. Set console output separately under **Logging**.
+
+For a browser send, follow `web.thread.send` through `web.rpc.call` and
+`rpc.core.thread.send` to `core.thread.send`. Look for `operator.web` in
+both files. Each profile loads the browser SDK only after the daemon
+allows collection. Early calls can have only server records. Subscriptions
+measure setup. Each profile buffers up to 64 records, sends after 150 ms
+and discards pending diagnostics at disconnect. Failed uploads are not retried.
+
 In the base directory, look for a thread, run, iteration or agent instance.
 Copy a trace ID from the relevant operation. These commands include rotated
 files and skip incomplete lines after a crash.

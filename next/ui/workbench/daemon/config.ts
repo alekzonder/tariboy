@@ -1,4 +1,5 @@
 import {
+  Activity,
   Bot,
   FileClock,
   KeyRound,
@@ -14,12 +15,14 @@ type Setting = {
   initial: string;
   hint?: string;
   options?: string[];
+  checkbox?: boolean;
   mode?: string;
   pattern?: RegExp;
   error?: string;
 };
 type Section = { name: string; icon: typeof Mail; fields: Setting[] };
 export type Values = Record<string, string>;
+const levels = ["debug", "info", "warn", "error"];
 const duration = {
   pattern: /^(?:0|(?:\d+(?:\.\d+)?(?:h|m|s|ms|us|µs|ns))+)$/,
   error: "Enter a duration such as 15m or 1h30m.",
@@ -225,6 +228,7 @@ export const sections: Section[] = [
       },
       {
         key: "proxy.transcript_bodies",
+        checkbox: true,
         label: "Store request and response bodies",
         initial: "true",
         hint: "May save prompts, code and secrets to disk. Turning this off keeps existing files.",
@@ -311,7 +315,7 @@ export const sections: Section[] = [
         key: "logging.level",
         label: "Recording level",
         initial: "info",
-        options: ["debug", "info", "warn", "error"],
+        options: levels,
         hint: "Minimum severity written to daemon.log.",
       },
       {
@@ -333,6 +337,65 @@ export const sections: Section[] = [
         label: "Retention (days)",
         initial: "14",
         ...days,
+      },
+      {
+        key: "logging.console.enabled",
+        label: "Console logging",
+        initial: "false",
+        checkbox: true,
+        hint: "Write logs to the terminal when tariboyd runs in the foreground. Restart to apply.",
+      },
+      {
+        key: "logging.console.output",
+        label: "Console output",
+        initial: "stderr",
+        options: ["stderr", "stdout"],
+      },
+      {
+        key: "logging.console.level",
+        label: "Console log level",
+        initial: "warn",
+        options: levels,
+      },
+    ],
+  },
+  {
+    name: "Tracing & export",
+    icon: Activity,
+    fields: [
+      {
+        key: "tracing.enabled",
+        label: "Enable tracing",
+        initial: "false",
+        checkbox: true,
+        hint: "Save OpenTelemetry spans and related logs as JSONL in logs/telemetry. Restart to apply.",
+      },
+      {
+        key: "telemetry.local.log_level",
+        label: "Local diagnostic log level",
+        initial: "debug",
+        options: levels,
+        hint: "Set per-component levels in config.yaml on the server.",
+      },
+      {
+        key: "telemetry.otlp.traces",
+        label: "Export traces via OTLP",
+        initial: "false",
+        checkbox: true,
+        hint: "Requires tracing. Configure the collector endpoint and optional token file in config.yaml on the server.",
+      },
+      {
+        key: "telemetry.otlp.logs",
+        label: "Export logs via OTLP",
+        initial: "false",
+        checkbox: true,
+        hint: "Requires a collector endpoint on the server. Works even with tracing off.",
+      },
+      {
+        key: "telemetry.otlp.log_level",
+        label: "OTLP log level",
+        initial: "info",
+        options: levels,
       },
     ],
   },

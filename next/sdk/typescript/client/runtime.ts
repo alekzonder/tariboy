@@ -107,7 +107,7 @@ function checkFrame(text: string) {
   if (new TextEncoder().encode(text).length > frameLimit) throw new ProtocolError('RPC frame exceeds 1 MiB')
 }
 
-async function readFrame(response: Response) {
+async function readFrame(response: Response, limit = frameLimit) {
   const reader = response.body?.getReader()
   if (!reader) throw new ProtocolError('Empty RPC reply')
   const decoder = new TextDecoder()
@@ -116,7 +116,7 @@ async function readFrame(response: Response) {
     const { done, value } = await reader.read()
     if (done) return text + decoder.decode()
     size += value.byteLength
-    if (size > frameLimit) {
+    if (size > limit) {
       await reader.cancel()
       throw new ProtocolError('RPC frame exceeds 1 MiB')
     }
@@ -176,7 +176,17 @@ type Stream = {
 
 type Cursor = { id: string, run_id?: string, after?: bigint }
 type TerminalOptions = { id: string, run_id?: string, cols: number, rows: number }
-type Options = { baseUrl: string, auth: Auth }
+type TelemetryCall = { traceparent?: string, end(error?: unknown): void }
+type Telemetry = { begin(method: string): TelemetryCall, close(): void }
+export type TelemetryFactory = (
+  policy: { tracing: boolean, logs: boolean, log_level: string },
+  submit: (batch: unknown[]) => Promise<void>,
+) => Promise<Telemetry>
+type Options = { baseUrl: string, auth: Auth, telemetry?: TelemetryFactory }
+
+function validParent(value: unknown): value is string {
+  return typeof value === 'string' && /^00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}$/.test(value)
+}
 type OnError = (error: Error) => void
 type Observer = { next: (data: unknown) => void, onError: OnError }
 type Snapshot = {
@@ -218,8 +228,13 @@ export class Connection {
   #stopping = new Set<string>()
   #next = 0
   #disconnected = false
+  #factory?: TelemetryFactory
+  #collection?: AbortController
+  #telemetry?: Telemetry
+  #tracing = false
 
-  constructor({ baseUrl, auth }: Options) {
+  constructor({ baseUrl, auth, telemetry }: Options) {
+    this.#factory = telemetry
     const base = new URL(baseUrl, globalThis.location?.href)
     if (!/^https?:$/.test(base.protocol) || base.username || base.password || base.search || base.hash) {
       throw new TypeError('Expected HTTP(S) base URL without credentials, query or fragment')
@@ -267,7 +282,7 @@ export class Connection {
     else this.close()
   }
 
-  async #fetch(path: string, body: string | FormData | undefined, signal: AbortSignal, token = this.#token) {
+  async #fetch(path: string, body: string | FormData | undefined, signal: AbortSignal, token = this.#token, metadata?: string) {
     signal.throwIfAborted()
     const headers: Record<string, string> = {}
     if (typeof body === 'string') headers['Content-Type'] = 'application/json'
@@ -275,6 +290,8 @@ export class Connection {
       if (!token || !/^[!-~]+$/.test(token)) throw new ConnectionError('A valid credential is required')
       headers.Authorization = 'Bearer ' + token
     }
+    if (metadata && path === 'rpc') headers.traceparent = metadata
+    if (metadata && path === 'telemetry') headers['X-Tariboy-Instance'] = metadata
     if (path === 'rpc' && typeof body === 'string') checkFrame(body)
     let response: Response
     try {
@@ -289,8 +306,13 @@ export class Connection {
     signal.throwIfAborted()
     if (!response.ok) {
       const error = new HttpError(response.status)
-      if (response.status === 401 || response.status === 403) this.#reset(false, error)
+      if (path !== 'telemetry' && (response.status === 401 || response.status === 403)) this.#reset(false, error)
       throw error
+    }
+    if (path === 'telemetry') {
+      if (body === undefined) return parse(await readFrame(response, 4096))
+      await response.body?.cancel()
+      return
     }
     const text = await (path === 'rpc' ? readFrame(response) : response.text()).catch(error => {
       signal.throwIfAborted()
@@ -337,8 +359,43 @@ export class Connection {
     return this.#discover()
   }
 
+  #retireTelemetry() {
+    this.#collection?.abort()
+    this.#collection = undefined
+    this.#tracing = false
+    const hooks = this.#telemetry
+    this.#telemetry = undefined
+    try { hooks?.close() } catch { /* Diagnostics cannot interrupt logout. */ }
+  }
+
+  async #observe(factory: TelemetryFactory, signal: AbortSignal) {
+    const raw = await this.#fetch('telemetry', undefined, this.#signal(signal, 3000))
+    if (signal.aborted || !object(raw)) return
+    const { instance, tracing, logs, log_level } = raw
+    if (typeof instance !== 'string' || !/^[\w.-]{1,2048}$/.test(instance) ||
+        typeof tracing !== 'boolean' || typeof logs !== 'boolean' || !(tracing || logs) ||
+        typeof log_level !== 'string' || (logs && !['DEBUG', 'INFO', 'WARN', 'ERROR'].includes(log_level))) return
+    const hooks = await factory({ tracing, logs, log_level }, async batch => {
+      if (signal.aborted || !batch.length || batch.length > 64) return
+      try {
+        const body = encode(batch)
+        if (new TextEncoder().encode(body).length > 65536) return
+        await this.#fetch('telemetry', body, this.#signal(signal, 3000), this.#token, instance)
+      } catch (error) {
+        if (!signal.aborted && error instanceof HttpError && [401, 403, 409].includes(error.status)) this.#retireTelemetry()
+      }
+    })
+    if (signal.aborted) return hooks.close()
+    this.#tracing = tracing
+    this.#telemetry = hooks
+  }
+
   #discover() {
     if (!this.#catalog) {
+      if (this.#factory && !this.#collection) {
+        this.#collection = new AbortController()
+        void this.#observe(this.#factory, this.#collection.signal).catch(() => {})
+      }
       const request = this.http<ObjectValue>('openrpc.json', undefined)
       this.#catalog = request
       request.catch(() => { if (this.#catalog === request) this.#catalog = undefined })
@@ -367,6 +424,9 @@ export class Connection {
     if (!object(params)) throw new TypeError('Named parameters required')
     if (this.#active >= 32) throw new RangeError('Too many pending calls')
     this.#active++
+    const observer = this.#telemetry
+    let operation: TelemetryCall | undefined, failure: Error | undefined
+    try { operation = observer?.begin(method) } catch { /* Continue without diagnostics. */ }
     try {
       const id = ++this.#next
       const body = encode({ jsonrpc: '2.0', id, method, params, 'x-tariboy-api': version })
@@ -379,17 +439,34 @@ export class Connection {
       if (method === 'daemon.watch' && typeof params.method === 'string') {
         this.#check(catalog, params.method, version, transport, true)
       }
+      let parent: string | undefined, frame = body
+      try {
+        const candidate = observer === this.#telemetry && operation?.traceparent
+        if (this.#tracing && validParent(candidate)) {
+          parent = candidate
+          if (transport === 'ws') {
+            // Preserve the already encoded params, including lossless integers.
+            const traced = body.slice(0, -1) + ',"x-tariboy-traceparent":"' + parent + '"}'
+            if (new TextEncoder().encode(traced).length <= frameLimit) frame = traced
+          }
+        }
+      } catch { /* A broken observer must not prevent dispatch. */ }
       const raw = transport === 'ws'
-        ? await this.#send(id, body, signal,
+        ? await this.#send(id, frame, signal,
             ['daemon.stream', 'daemon.watch', 'core.thread.watch'].includes(method) ? params.id : undefined)
-        : await this.#fetch('rpc', body, signal)
+        : await this.#fetch('rpc', body, signal, this.#token, parent)
       signal.throwIfAborted()
       const value = result(raw, id)
       return decode ? decode(value) : value as R
     } catch (error) {
+      if (operation) {
+        failure = new Error()
+        if (signal.aborted) failure.name = signal.reason?.name === 'TimeoutError' ? 'TimeoutError' : 'AbortError'
+      }
       if (error instanceof RpcError && [-32005, -32003, -32601].includes(error.code)) this.#catalog = undefined
       throw error
     } finally {
+      try { operation?.end(failure) } catch { /* Preserve the original RPC outcome. */ }
       this.#active--
       this.#capacity?.resolve()
       this.#capacity = undefined
@@ -431,6 +508,7 @@ export class Connection {
   }
 
   #disconnect(error: Error) {
+    this.#retireTelemetry()
     const socket = this.#socket
     this.#socket = undefined
     this.#opening = undefined
@@ -527,6 +605,7 @@ export class Connection {
   // and terminals while retaining the credential used to verify this session.
   async reconnect({ restore = true } = {}) {
     this.#lifetime.signal.throwIfAborted()
+    this.#retireTelemetry()
     if (!restore) this.#reset(false, undefined, true)
     else if (!this.#disconnected && this.#opening) this.#disconnect(new ConnectionError('Reconnecting'))
     const watches = [...this.#watches.values()]

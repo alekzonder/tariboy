@@ -167,3 +167,42 @@ test("daemon shows its source commit separately from the configuration revision"
     "source 01234567",
   );
 });
+
+test("daemon diagnostics are opt-in, searchable and saved for restart", async () => {
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true;
+    },
+    close(this: HTMLDialogElement) {
+      this.open = false;
+    },
+  });
+  const view = render(<Daemon />);
+  const checkbox = (name: string) =>
+    view.getByRole("checkbox", { name }) as HTMLInputElement;
+  const select = (name: string) =>
+    view.getByLabelText(name) as HTMLSelectElement;
+  for (const name of [
+    "Enable tracing",
+    "Console logging",
+    "Export traces via OTLP",
+    "Export logs via OTLP",
+  ]) {
+    expect(checkbox(name).checked).toBe(false);
+  }
+  expect(select("Local diagnostic log level").value).toBe("debug");
+  expect(select("Console output").value).toBe("stderr");
+  expect(select("Console log level").value).toBe("warn");
+  expect(select("OTLP log level").value).toBe("info");
+  fireEvent.click(checkbox("Console logging"));
+  fireEvent.change(select("Console output"), { target: { value: "stdout" } });
+  fireEvent.change(view.getByLabelText("Search settings"), {
+    target: { value: "tracing.enabled" },
+  });
+  fireEvent.click(checkbox("Enable tracing"));
+  fireEvent.click(view.getByRole("button", { name: "Review changes" }));
+  expect(view.getByRole("dialog").textContent).toContain("stderr → stdout");
+  fireEvent.click(view.getByRole("button", { name: "Save changes" }));
+  await view.findByText("Restart to apply saved changes.");
+  expect(checkbox("Enable tracing").checked).toBe(true);
+});
