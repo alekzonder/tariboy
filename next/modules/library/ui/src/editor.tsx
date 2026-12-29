@@ -1,3 +1,4 @@
+import { nativeMCP } from "./api";
 import { useState } from "react";
 
 import type {
@@ -200,7 +201,9 @@ export function NewResource({
   const [error, fail] = useState<Error>();
   const skill = kind === "skill",
     mcp = kind === "mcp";
-  const choices = entries.filter((e) => ["skill", "mcp"].includes(e.ref.kind));
+  const choices = entries.filter(
+    (e) => !nativeMCP(e) && ["skill", "mcp"].includes(e.ref.kind),
+  );
   const members = choices.filter((t) =>
     selected.some((m) => sameResource(m, t)),
   );

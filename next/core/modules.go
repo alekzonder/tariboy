@@ -162,6 +162,9 @@ func (r *Runtime) moduleMethods(owner *module.Session) (*rpckit.Registry, error)
 			home, project := (harnesskit.Config{Env: r.opts.Environment, Harness: p.Harness}).NativeSkillDirs()
 			return catalog.SkillDirs{Home: home, Project: project}, nil
 		}),
+		rpckit.Register(&reg, "core.harness.inventory", func(ctx context.Context, q catalog.InventoryQuery) (catalog.Inventory, error) {
+			return catalog.Discover(r.opts.Environment, q)
+		}),
 		rpckit.Register(&reg, "core.thread.resources", r.moduleThreadResources),
 		rpckit.Register(&reg, "core.image.list", func(context.Context, struct{}) ([]Image, error) { return r.Images.List() }),
 		rpckit.Register(&reg, "core.image.build", r.moduleBuild(owner)),

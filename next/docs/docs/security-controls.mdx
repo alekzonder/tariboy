@@ -42,7 +42,18 @@ Native tool approvals and Tariboy capability grants such as mail still apply.
 ## Library resources
 
 Library discovery, inspection and copying never start an MCP executable.
-Before connecting, check the source, path, exact revision, local command
+Discovery reads Codex TOML, Claude profile and project JSON, OpenCode
+JSON/JSONC and Cursor MCP JSON. Standard Codex and Claude plugin manifests
+and `.mcp.json` can also declare servers. Cursor and plugin declarations
+are unverified. Dynamic plugin registrations are outside this inventory.
+The catalog omits server commands, arguments, URLs, credentials and headers.
+The configured defaults can start tools when launching a thread, even
+without a mention. A thread exclusion is a process setting, not a sandbox.
+Protect private run directories and the harness environment like the profile.
+For Claude project MCP, only an explicit server approval in personal settings
+or the profile project record permits forwarding under restricted settings.
+
+Before connecting an additional Library server, check the source, path, exact revision, local command
 and each argument. The harness can start a server immediately on connection
 with your host privileges. A different revision requires new approval.
 Core checks files at launch. It runs added MCP servers from a private

@@ -347,7 +347,12 @@ func TestPluginSkillsInComposer(t *testing.T) {
 	putSkill(t, home, npm+"123/node_modules/superpowers/skills", "brainstorming")
 	putSkill(t, home, npm+"123/node_modules/dependency/skills", "dependency")
 	putSkill(t, home, npm+"122/node_modules/superpowers/skills", "obsolete")
-	for _, h := range []string{"codex", "opencode"} {
+	root := ".claude/plugins/cache/team/superpowers/7.0.2"
+	put(t, home, ".claude/settings.json", `{"enabledPlugins":{"superpowers@team":true}}`)
+	put(t, home, ".claude/plugins/installed_plugins.json", fmt.Sprintf(`{"version":2,"plugins":{"superpowers@team":[{"scope":"user","version":"7.0.2","installPath":%q}]}}`, filepath.Join(home, root)))
+	putSkill(t, home, root+"/skills", "brainstorming")
+	putSkill(t, home, ".claude/plugins/cache/team/superpowers/8.0.0/skills", "unregistered")
+	for _, h := range []string{"codex", "opencode", "claude"} {
 		put(t, home, h, "#!/bin/sh\nexit 1\n")
 		q := LibraryQuery{Harness: h, Kind: "skill"}
 		page := list(t, c, q)
@@ -382,5 +387,46 @@ func TestConfiguredPluginSkills(t *testing.T) {
 		if len(page.Entries) != 1 || page.Entries[0].Name != "review" {
 			t.Errorf("%s suggestions: %+v", h, page)
 		}
+	}
+}
+
+func TestNativeMCPInventory(t *testing.T) {
+	home := t.TempDir()
+	put(t, home, "codex", "#!/bin/sh\nexit 1\n")
+	put(t, home, ".codex/config.toml", `
+[mcp_servers.docs]
+command = "private-command"
+args = ["secret-value"]
+[mcp_servers.off]
+url = "https://private.example.com/"
+enabled = false
+`)
+	env := []string{"HOME=" + home, "PATH=" + home}
+	c := New(t.TempDir(), env)
+	q := LibraryQuery{Harness: "codex", Kind: "mcp"}
+	page := list(t, c, q)
+	raw, _ := json.Marshal(page)
+	if len(page.Entries) != 2 || strings.Contains(string(raw), "private") || strings.Contains(string(raw), "secret-value") {
+		t.Fatal(string(raw))
+	}
+	native, err := Native(t.Context(), env, q)
+	if err != nil || len(native) != 2 {
+		t.Fatal(native, err)
+	}
+	for i, entry := range page.Entries {
+		if entry != native[i] || entry.Writable || entry.Command != "" || !strings.HasPrefix(entry.Ref.SourceID, "native:") {
+			t.Fatal(entry)
+		}
+		if _, err := c.Resolve(t.Context(), entry.Ref, q); err == nil {
+			t.Fatal("native declaration resolved as executable")
+		}
+	}
+	q.Query = "off"
+	if matches := list(t, c, q).Entries; len(matches) != 1 || matches[0].Status != "disabled" {
+		t.Fatal(matches)
+	}
+	q.Harness = "stub"
+	if len(list(t, c, q).Entries) != 0 {
+		t.Fatal("cross-harness leak")
 	}
 }

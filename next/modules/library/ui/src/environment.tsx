@@ -26,7 +26,7 @@ import {
 } from "@tariboy/design-system";
 import { useConnection, useMutation, useQuery } from "@tariboy/ui-sdk";
 import { useSlotContext, type FirstResources } from "@tariboy/ui-sdk";
-import { imageInspect } from "./api";
+import { nativeMCP, imageInspect } from "./api";
 import {
   promptShow,
   libraryInspect,
@@ -45,13 +45,18 @@ import "./environment.css";
 
 type Change = CoreThreadConfigureParams["environment"];
 type Action = (env?: Change) => void;
-type Candidate = { entry: Entry; start?: number; connected?: boolean };
+type Candidate = {
+  entry: Entry;
+  start?: number;
+  connected?: boolean;
+  mute?: boolean;
+};
 type Kind = "skill" | "mcp";
 const kinds = { skill: "Skills", mcp: "MCP" };
 const key = ({ ref }: Entry) =>
   JSON.stringify([ref.source_id, ref.kind, ref.path, ref.revision]);
 const has = (list: Entry[], e: Entry) => list.some((t) => sameResource(t, e));
-const native = ({ ref }: Entry) => /^(home|cwd):/.test(ref.source_id);
+const native = ({ ref }: Entry) => /^(home|cwd|native):/.test(ref.source_id);
 const token = /[\p{L}\p{N}_.-]/u;
 
 function shifted(items: Candidate[], before: string, after: string) {
@@ -63,8 +68,8 @@ function shifted(items: Candidate[], before: string, after: string) {
     before.at(-1 - right) === after.at(-1 - right)
   )
     right++;
-  return items.flatMap<Candidate>(({ entry, start, connected }) => {
-    if (start === undefined) return [{ entry, connected }];
+  return items.flatMap<Candidate>(({ entry, start, connected, mute }) => {
+    if (start === undefined) return [{ entry, connected, mute }];
     const end = start + entry.name.length + 1;
     if (start >= before.length - right) start += after.length - before.length;
     else if (end > left) return [];
@@ -248,17 +253,13 @@ export function Suggestions() {
       },
     };
   }
-  const connected = threadId
+  const defaults = threadId
     ? [...(env?.included ?? []), ...(env?.native ?? []), ...(env?.added ?? [])]
     : [
         ...(image.data?.skills ?? []).map((name) => included(name, "skill")),
         ...(image.data?.mcp ?? []).map((m) => included(m.name, "mcp")),
         ...inventory.filter(native),
       ];
-  const choices = [
-    ...connected,
-    ...inventory.filter((e) => !native(e) && !has(connected, e)),
-  ];
   const source = (e: Entry) =>
     e.ref.source_id === "images"
       ? "Agent image"
@@ -279,7 +280,12 @@ export function Suggestions() {
           typeof c.entry.ref?.path === "string" &&
           typeof c.entry.ref.source_id === "string" &&
           typeof c.entry.ref?.revision === "string" &&
-          ["skill", "mcp"].includes(c.entry.ref.kind),
+          ["skill", "mcp"].includes(c.entry.ref.kind) &&
+          (c.mute === undefined ||
+            (c.mute === true &&
+              nativeMCP(c.entry) &&
+              c.start === undefined &&
+              !c.connected)),
       )
     )
       invalid = true;
@@ -291,7 +297,17 @@ export function Suggestions() {
     ({ entry, start }) =>
       start !== undefined && !draft.startsWith("$" + entry.name, start),
   );
+  const muted = items.filter((c) => c.mute).map((c) => c.entry);
+  const availableByDefault = defaults.filter(
+    (e) => !nativeMCP(e) || e.status === "native",
+  );
+  const connected = availableByDefault.filter((e) => !has(muted, e));
+  const choices = [
+    ...connected,
+    ...inventory.filter((e) => !native(e) && !has(connected, e)),
+  ];
   const selected = items
+    .filter((c) => !c.mute)
     .map((c) => c.entry)
     .filter((e, i, all) => all.findIndex((t) => sameResource(t, e)) === i);
   const mentioned = items.filter((c) => c.connected).map((c) => c.entry);
@@ -321,6 +337,7 @@ export function Suggestions() {
           ? "Changing resources unloads this session. It resumes on your next message."
           : "";
   const unavailable =
+    muted.some((e) => !!threadId || !has(availableByDefault, e)) ||
     !!disconnected ||
     staleMention ||
     invalid ||
@@ -362,7 +379,7 @@ export function Suggestions() {
     !!restoring ||
     unavailable ||
     !!(
-      pending.length &&
+      (pending.length || muted.length) &&
       (!online || loading || !data || (state && state !== "ready"))
     );
   const immediate = !!threadId && state === "ready" && !live;
@@ -372,6 +389,7 @@ export function Suggestions() {
           "entry",
           "start",
           "connected",
+          "mute",
           "ref",
           "name",
           "kind",
@@ -395,11 +413,13 @@ export function Suggestions() {
     return {
       expected: selected.map(bound),
       draft: serialize(
-        items.map(({ entry, start }) => ({
-          entry,
-          start: start === undefined ? undefined : start - leading,
-          connected: true,
-        })),
+        items
+          .filter((c) => !c.mute)
+          .map(({ entry, start }) => ({
+            entry,
+            start: start === undefined ? undefined : start - leading,
+            connected: true,
+          })),
       ),
     };
   }
@@ -421,8 +441,10 @@ export function Suggestions() {
     const expected = now
       ? []
       : selected.filter((e) => has(connected, e)).map(bound);
+    const remove =
+      !now && muted.length ? { remove: muted.map((e) => e.ref) } : undefined;
     if (!entries.length)
-      return action(expected.length ? { expected } : undefined);
+      return action(expected.length ? { expected, ...remove } : remove);
     const mcp = entries.filter((e) => e.ref.kind === "mcp");
     const accept = async () => {
       try {
@@ -433,6 +455,7 @@ export function Suggestions() {
         action({
           ...(env && { revision: env.revision }),
           add,
+          ...remove,
           ...(expected.length && { expected }),
           ...(mcp.length && {
             approved_mcp: add.filter((ref) => ref.kind === "mcp"),
@@ -471,6 +494,8 @@ export function Suggestions() {
         }, refresh);
     };
     if (remove) apply({ revision: env.revision, remove: [entry.ref] });
+    else if (nativeMCP(entry))
+      apply({ revision: env.revision, add: [entry.ref] });
     else prepare(apply, [entry], true);
   }
   const filters = [
@@ -503,7 +528,9 @@ export function Suggestions() {
           .filter(
             (e) =>
               (tail === undefined || kindFilter?.kind === e.ref.kind) &&
-              (byName(e) || e.description?.toLowerCase().includes(needle)),
+              (byName(e) ||
+                source(e).toLowerCase().includes(needle) ||
+                e.description?.toLowerCase().includes(needle)),
           )
           .sort((a, b) => Number(byName(b)) - Number(byName(a))),
       ]
@@ -574,6 +601,12 @@ export function Suggestions() {
     }
     warn("");
     if (dialog) {
+      if (nativeMCP(entry) && !threadId)
+        return persist(
+          has(muted, entry)
+            ? items.filter((c) => !c.mute || !sameResource(c.entry, entry))
+            : [...items, { entry, mute: true }],
+        );
       if (immediate) return configureNow(entry, has(connected, entry));
       return persist(
         has(pending, entry)
@@ -700,7 +733,10 @@ export function Suggestions() {
     (unavailable && !loading && data
       ? "A selected resource changed or is unavailable. Remove it and select the current version."
       : "");
-  const filtered = choices.filter(
+  const filtered = [
+    ...choices,
+    ...defaults.filter((e) => nativeMCP(e) && !has(connected, e)),
+  ].filter(
     (e) =>
       e.ref.kind === dialog &&
       (e.name + " " + source(e)).toLowerCase().includes(query.toLowerCase()),
@@ -733,7 +769,21 @@ export function Suggestions() {
           Create image
         </Button>
       )}
-      {!pending.length && !notice && <small>Type $ to search</small>}
+      {!(pending.length || muted.length) && !notice && (
+        <small>Type $ to search</small>
+      )}
+      {muted.map((e) => (
+        <Button
+          key={key(e)}
+          disabled={busy}
+          onClick={() =>
+            persist(items.filter((c) => !c.mute || !sameResource(c.entry, e)))
+          }
+        >
+          Undo disable {e.name}
+          <X />
+        </Button>
+      ))}
       {pending.map((e) => (
         <Button
           key={key(e)}
@@ -894,16 +944,28 @@ export function Suggestions() {
             )}
             {filtered.map((e) => {
               const added = has(env?.added ?? [], e);
-              const locked = has(connected, e) && (!added || !immediate);
-              const action = locked
-                ? "Included"
-                : added
-                  ? "Disconnect"
-                  : immediate
-                    ? "Connect"
-                    : has(pending, e)
-                      ? "Remove"
-                      : "Add";
+              const server = nativeMCP(e);
+              const locked = server
+                ? !["native", "muted"].includes(e.status) ||
+                  (!!threadId && !immediate)
+                : has(connected, e) && (!added || !immediate);
+              const action = server
+                ? e.status === "disabled"
+                  ? "Disabled in settings"
+                  : e.status === "unverified"
+                    ? "Unverified"
+                    : has(connected, e)
+                      ? "Disable"
+                      : "Enable"
+                : locked
+                  ? "Included"
+                  : added
+                    ? "Disconnect"
+                    : immediate
+                      ? "Connect"
+                      : has(pending, e)
+                        ? "Remove"
+                        : "Add";
               return (
                 <Button
                   key={key(e)}
@@ -920,7 +982,9 @@ export function Suggestions() {
                   {action}
                   {locked ? (
                     <Lock />
-                  ) : added || (!immediate && has(pending, e)) ? (
+                  ) : (server && has(connected, e)) ||
+                    added ||
+                    (!immediate && has(pending, e)) ? (
                     <X />
                   ) : (
                     <Plus />
@@ -961,7 +1025,7 @@ export function Suggestions() {
     clear,
     firstResources,
 
-    hasSelection: !!selected.length,
+    hasSelection: !!selected.length || !!muted.length,
     blocked,
   };
   const latest = useRef(controls);

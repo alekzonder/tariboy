@@ -71,7 +71,7 @@ func (inv *inventory) add(servers object, scope, plugin string, trusted bool) {
 			continue
 		}
 		data, _ := servers[name].(object)
-		transport := nativeTransport(data)
+		transport := nativeTransport(inv.harness, data)
 		status := "native"
 		switch {
 		case data["enabled"] == false || data["disabled"] == true || servers[name] == false:
@@ -89,25 +89,33 @@ func (inv *inventory) add(servers object, scope, plugin string, trusted bool) {
 	}
 }
 
-func nativeTransport(server object) string {
-	switch str(server, "type") {
-	case "", "stdio", "local":
-		if str(server, "command") != "" {
+func nativeTransport(h string, server object) string {
+	kind := str(server, "type")
+	url := str(server, "url")
+	if h == "opencode" {
+		if kind == "remote" && url != "" {
+			return "http"
+		}
+		argv, _ := server["command"].([]any)
+		if kind == "local" && len(argv) > 0 && !slices.ContainsFunc(argv, func(arg any) bool { _, ok := arg.(string); return !ok }) && argv[0] != "" {
 			return "stdio"
 		}
-		if argv, ok := server["command"].([]any); ok && len(argv) > 0 {
-			return "stdio"
-		}
-	case "sse":
-		if str(server, "url") != "" {
-			return "sse"
-		}
-	case "remote", "http", "streamable-http":
-	default:
 		return "unknown"
 	}
-	if str(server, "url") != "" {
-		return "http"
+	if (kind == "" || kind == "stdio") && str(server, "command") != "" {
+		return "stdio"
+	}
+	if url != "" {
+		switch kind {
+		case "sse":
+			return "sse"
+		case "http", "streamable-http":
+			return "http"
+		case "":
+			if h != "claude" {
+				return "http"
+			}
+		}
 	}
 	return "unknown"
 }

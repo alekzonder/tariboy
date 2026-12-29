@@ -26,6 +26,8 @@ func (r *Runtime) moduleThreadResources(ctx context.Context, p ThreadID) (module
 		return moduleResources{}, err
 	}
 	e, err := r.Threads.Environment(ctx, t.ID)
+	// Native server metadata requires the separate inventory grant.
+	e.Native = slices.DeleteFunc(e.Native, func(e ResourceEntry) bool { return e.Ref.Kind == "mcp" })
 	return moduleResources{t.CWD, t.Digest, e.Added, e.Native, e.Included}, err
 }
 

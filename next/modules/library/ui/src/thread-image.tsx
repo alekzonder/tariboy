@@ -1,3 +1,4 @@
+import { nativeMCP } from "./api";
 import { useState } from "react";
 import {
   Button,
@@ -59,7 +60,10 @@ function Draft({
   const [name, set] = useState("");
   const [instructions, edit] = useState("");
   const [selected, select] = useState(added ?? []);
-  const members = [...(added ?? []), ...(native ?? [])];
+  const members = [
+    ...(added ?? []),
+    ...(native ?? []).filter((e) => !nativeMCP(e)),
+  ];
   const stale = selected.some((e) => !members.some((t) => sameResource(t, e)));
   const [entry, done] = useState<Entry>();
   const draft = useMutation(imageFromThread, { serverId });

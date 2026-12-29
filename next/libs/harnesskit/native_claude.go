@@ -20,7 +20,7 @@ type claudeInstall struct {
 }
 
 // Only the registered version inside Claude's own cache may supply skills.
-func (c Config) claudePluginRoots() []string {
+func (c Config) claudePluginRoots(userOnly bool) []string {
 	dir := c.claudeProfile()
 	if !filepath.IsAbs(dir) {
 		return nil
@@ -46,6 +46,9 @@ func (c Config) claudePluginRoots() []string {
 			continue
 		}
 		for _, install := range registry.Plugins[key] {
+			if userOnly && install.Scope != "user" {
+				continue
+			}
 			if !install.enabled(c.CWD, key, enabled, project, local) {
 				continue
 			}
@@ -94,6 +97,41 @@ func claudeListed(cfg object, key, name string) bool {
 	return false
 }
 
+// Restricted launches cannot reproduce command or URL policy matching.
+// Keep declarations visible but never forward them under an uncertain policy.
+func claudePolicy(path string) (object, bool) {
+	if !filepath.IsAbs(path) {
+		return nil, true
+	}
+	if _, err := os.Lstat(path); os.IsNotExist(err) {
+		return nil, true
+	}
+	settings := jsonConfig(path)
+	if settings == nil {
+		return nil, false
+	}
+	for _, key := range []string{"deniedMcpServers", "disabledMcpServers", "disabledMcpjsonServers"} {
+		raw, exists := settings[key]
+		if !exists {
+			continue
+		}
+		rules, ok := raw.([]any)
+		if !ok {
+			return settings, false
+		}
+		for _, rule := range rules {
+			if _, ok := rule.(string); ok {
+				continue
+			}
+			entry, _ := rule.(object)
+			if len(entry) != 1 || str(entry, "serverName") == "" {
+				return settings, false
+			}
+		}
+	}
+	return settings, true
+}
+
 func (c Config) claudeServers(inv *inventory) {
 	dir := c.claudeProfile()
 	file := filepath.Join(dir, ".claude.json")
@@ -101,7 +139,7 @@ func (c Config) claudeServers(inv *inventory) {
 		file = filepath.Join(c.env("HOME"), ".claude.json")
 	}
 	cfg := jsonConfig(file)
-	settings := jsonConfig(filepath.Join(dir, "settings.json"))
+	settings, valid := claudePolicy(filepath.Join(dir, "settings.json"))
 	project := child(child(cfg, "projects"), c.CWD)
 	inv.add(child(cfg, "mcpServers"), "user", "", true)
 	if filepath.IsAbs(c.CWD) {
@@ -112,10 +150,13 @@ func (c Config) claudeServers(inv *inventory) {
 		}
 		inv.add(child(project, "mcpServers"), "local", "", true)
 	}
-	projectSettings := jsonConfig(filepath.Join(c.CWD, ".claude/settings.json"))
-	localSettings := jsonConfig(filepath.Join(c.CWD, ".claude/settings.local.json"))
+	projectSettings, projectOK := claudePolicy(filepath.Join(c.CWD, ".claude/settings.json"))
+	localSettings, localOK := claudePolicy(filepath.Join(c.CWD, ".claude/settings.local.json"))
 	for i := range inv.rows {
 		s := &inv.rows[i]
+		if !valid || !projectOK || !localOK {
+			s.Status = "unverified"
+		}
 		for _, source := range []object{cfg, project, settings, projectSettings, localSettings} {
 			if claudeListed(source, "disabledMcpServers", s.Name) || claudeListed(source, "deniedMcpServers", s.Name) || s.Scope == "project" && claudeListed(source, "disabledMcpjsonServers", s.Name) {
 				s.Status = "disabled"
@@ -125,7 +166,7 @@ func (c Config) claudeServers(inv *inventory) {
 			s.Status = "disabled"
 		}
 	}
-	for _, root := range c.claudePluginRoots() {
+	for _, root := range c.claudePluginRoots(false) {
 		inv.plugin(root, ".claude-plugin")
 	}
 }
@@ -133,7 +174,7 @@ func (c Config) claudeServers(inv *inventory) {
 // Proxy mode disables settings sources. Forward approved servers privately,
 // and load only the skills subtree of each plugin, never its settings or hooks.
 func (c *Config) prepareClaude(dir string) error {
-	for i, root := range c.claudePluginRoots() {
+	for i, root := range c.claudePluginRoots(true) {
 		skills := filepath.Join(root, "skills")
 		if err := filepath.WalkDir(skills, func(path string, d os.DirEntry, err error) error {
 			if err != nil || !d.IsDir() && (!d.Type().IsRegular() || path == skills) {
@@ -185,4 +226,12 @@ func (c *Config) prepareClaude(dir string) error {
 	}
 	c.Skills.ClaudeMCPFile = path
 	return nil
+}
+
+// CleanupNativeFiles removes the per-run Claude configuration, including private server options.
+func CleanupNativeFiles(dir string) {
+	if filepath.IsAbs(dir) {
+		_ = os.Remove(filepath.Join(dir, "native-mcp.json"))
+		_ = os.RemoveAll(filepath.Join(dir, "native-plugins"))
+	}
 }

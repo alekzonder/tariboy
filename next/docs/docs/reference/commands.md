@@ -51,6 +51,7 @@ server and use each result’s complete `ref` object. No directory is assumed.
 Pass an absolute server directory to include its native skills.
 
 ```sh
+tariboy --json library list --harness claude --cwd /projects/demo --kind mcp
 tariboy --json library list --harness codex --cwd /projects/demo --kind skill
 tariboy library inspect --source-id my --kind skill --path skills/review --revision HASH
 tariboy --json library prepare --ref '{"source_id":"my","kind":"skill","path":"skills/review","revision":"HASH"}'
@@ -58,7 +59,13 @@ tariboy --json thread environment ID
 tariboy thread configure ID --environment '{"revision":"REV","add":[{"source_id":"module:library:my","kind":"skill","path":"skills/review","revision":"HASH"}]}'
 ```
 
-Use the reference returned by `prepare` in `add`. For an agent thread pass
+For native MCP use the complete `native:` reference from `thread environment`.
+Pass it in `remove` with the current environment revision to mute a server
+with status `native`. Pass the current reference in `add` to restore a
+`muted` server. These operations need neither `prepare` nor `approved_mcp`.
+Settings-disabled and unverified declarations cannot be enabled here.
+
+For other additions use the reference returned by `prepare` in `add`. For an agent thread pass
 `--agent` to `prepare`. Prepare again after a module restart.
 Replace `HASH` with the reviewed resource revision and `REV` with the
 current environment revision, initially an empty string. Use `remove` for

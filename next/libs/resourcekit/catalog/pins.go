@@ -9,12 +9,18 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/resourcekit/sources"
 )
 
-// Native lists only the installed harness's profile and project skills.
+// Native lists only the installed harness's profile and project resources.
 func Native(ctx context.Context, env []string, q LibraryQuery) ([]LibraryEntry, error) {
 	c := Catalog{env: env}
-	all, _ := c.nativeSources(ctx, q)
+	all, err := c.nativeSources(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	var result []LibraryEntry
 	for _, s := range all {
+		if q.Kind == "" || q.Kind == "mcp" {
+			result = append(result, s.servers...)
+		}
 		if len(s.native) == 0 {
 			continue
 		}

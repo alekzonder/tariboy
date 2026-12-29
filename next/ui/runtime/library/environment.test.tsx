@@ -79,6 +79,7 @@ function setup(mode = "editor", sample?: React.ReactNode) {
     state: "ready",
     lifetime: "thread",
     added: [] as typeof entries,
+    native: [] as typeof entries,
   };
   const rpc = {
     watchThread: async () => async () => {},
@@ -97,7 +98,7 @@ function setup(mode = "editor", sample?: React.ReactNode) {
     connection: () => ({
       status: "connected",
       profileId: "p1",
-      apis: { core: "1.13.0", library: "1.1.0" },
+      apis: { core: "1.13.0", library: "1.2.0" },
     }),
     rpc: () => rpc,
     threadAttachments: () => ({
@@ -927,4 +928,70 @@ test("losing the resource widget requires explicitly discarding the selection", 
   refresh.disabled = false;
   update();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+const docs = {
+  name: "docs",
+  status: "native",
+  writable: false,
+  ref: {
+    kind: "mcp",
+    source_id: "native:profile",
+    path: "docs",
+    revision: "v1",
+  },
+};
+test("native MCP mentions guard the thread without preparing a command", () => {
+  const { environment, send, resources } = setup();
+  environment.native.push(docs);
+  resources.push(docs);
+  type("$m/doc");
+  key("Enter");
+  click("Send");
+  expect(send).toHaveBeenCalledWith({ expected: [docs.ref] });
+});
+test("native MCP switches affect the current revision and hide unavailable mentions", () => {
+  const { environment, send, resources, update } = setup();
+  environment.native.push(docs);
+  resources.push(docs);
+  update();
+  click(/^MCP/);
+  click(/docs.*Disable/);
+  expect(send).toHaveBeenCalledWith({
+    id: "42",
+    environment: { revision: "initial", remove: [docs.ref] },
+  });
+  environment.native[0] = { ...docs, status: "muted" };
+  update();
+  click(/docs.*Enable/);
+  expect(send).toHaveBeenCalledWith({
+    id: "42",
+    environment: { revision: "initial", add: [docs.ref] },
+  });
+});
+test.each(["disabled", "unverified", "muted"])(
+  "no %s native MCP suggestions",
+  (status) => {
+    const { environment, resources } = setup();
+    environment.native.push({ ...docs, status });
+    resources.push(docs);
+    type("$m/doc");
+    expect(screen.queryByRole("option")).toBeNull();
+  },
+);
+test("a new thread can exclude a native MCP before first launch", async () => {
+  const { resources, send, update } = setup("launch");
+  resources.push(docs);
+  update();
+  await waitFor(() => expect(input().disabled).toBe(false));
+  click(/^MCP/);
+  click(/docs.*Disable/);
+  click(/Close/);
+  type("hi");
+  click("Start thread and send");
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ environment: { remove: [docs.ref] } }),
+    ),
+  );
 });

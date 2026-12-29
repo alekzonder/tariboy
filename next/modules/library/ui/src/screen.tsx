@@ -92,7 +92,7 @@ export function Library({ serverId }: { serverId: string }) {
           </div>
           <p role="status">
             {online
-              ? "Enable Library API 1.1 or later on this server."
+              ? "Enable Library API 1.2 or later on this server."
               : server + " is offline. Reconnect to browse Library."}
           </p>
         </>

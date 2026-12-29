@@ -23,9 +23,7 @@ for line in sys.stdin:
  method=m.get("method")
  if method in ("session/new","session/load") and os.path.exists("mcp"):
   with open("mcp","w") as log: json.dump(m["params"]["mcpServers"],log)
-  paths=[]
-  if os.getenv("OPENCODE_CONFIG_DIR"):
-   with open(os.path.join(os.environ["OPENCODE_CONFIG_DIR"],"opencode.json")) as f: paths=json.load(f).get("skills",{}).get("paths",[])
+  paths=config.get("skills",{}).get("paths",[])
   with open("mcp-skills","w") as log: json.dump(paths,log)
  if os.path.exists("history-methods"):
   with open("history-methods","a") as log: print(method,file=log)
@@ -74,7 +72,7 @@ for line in sys.stdin:
   if os.getenv("TARIBOY_ITERATION"):
    skills=os.environ["TARIBOY_SKILLS_DIR"]
    if os.path.isdir(skills):
-    assert os.path.samefile(os.path.join(os.environ["OPENCODE_CONFIG_DIR"],"skills"),skills)
+    assert any(os.path.samefile(path,skills) for path in config["skills"]["paths"])
     assert "OK" in open(os.path.join(skills,"test","SKILL.md")).read()
    with open(os.environ["TARIBOY_ITERATION"],"w") as f:
     print(hashlib.sha256(os.environ["TARIBOY_TOOLS_TOKEN"].encode()).hexdigest(),m["params"]["prompt"][0]["text"],sep="\n",file=f)
