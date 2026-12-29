@@ -86,6 +86,14 @@ func (p *Peer) Close() error {
 }
 
 func (p *Peer) enqueue(v any) error {
+	err := p.tryEnqueue(v)
+	if err == ErrBusy {
+		p.cancel()
+	}
+	return err
+}
+
+func (p *Peer) tryEnqueue(v any) error {
 	if p.ctx.Err() != nil {
 		return net.ErrClosed
 	}
@@ -97,7 +105,6 @@ func (p *Peer) enqueue(v any) error {
 	case p.send <- b:
 		return nil
 	default:
-		p.cancel()
 		return ErrBusy
 	}
 }

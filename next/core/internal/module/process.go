@@ -20,6 +20,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // output holds the latest 64 KiB for one supervisor, including automatic retries.
@@ -108,8 +109,22 @@ func (h *Host) supervise(ctx context.Context, r *run, m moduleproto.Manifest, st
 	}
 }
 
-func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, ready func()) error {
-	bin, err := h.verify(parent, m)
+func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, ready func()) (err error) {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	// Link only the initial attempt, without inheriting the caller's lifetime.
+	launch := ctx
+	if r.first.IsValid() {
+		launch = trace.ContextWithSpanContext(launch, r.first)
+		r.first = trace.SpanContext{}
+	}
+	launch, end := h.hooks.begin(launch, "core.module.launch")
+	defer func() {
+		if end != nil {
+			end(err)
+		}
+	}()
+	bin, err := h.verify(launch, m)
 	if err != nil {
 		return err
 	}
@@ -129,8 +144,6 @@ func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, re
 	}
 	defer listener.Close()
 	token := rand.Text()
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
 	session := &Session{Manifest: m, Context: ctx}
 	peers := make(chan connection)
 	published := make(chan struct{})
@@ -141,6 +154,10 @@ func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, re
 	cmd := exec.CommandContext(ctx, bin)
 	cmd.Dir = data
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + data, "TARIBOY_MODULE_DATA_DIR=" + data, "TARIBOY_MODULE_SOCKET=" + socket, "TARIBOY_MODULE_TOKEN=" + token}
+	if h.hooks.collecting() {
+		policy, _ := json.Marshal(h.hooks.ProcessPolicy)
+		cmd.Env = append(cmd.Env, "TARIBOY_MODULE_TELEMETRY="+string(policy))
+	}
 	r.log.rotate(token)
 	defer r.log.rotate("")
 	cmd.Stdout, cmd.Stderr = &r.log, &r.log
@@ -151,7 +168,7 @@ func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, re
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); cancel(); close(exited) }()
 	defer func() { cancel(); <-exited }()
-	startup, stop := context.WithTimeout(ctx, 5*time.Second)
+	startup, stop := context.WithTimeout(launch, 5*time.Second)
 	defer stop()
 	select {
 	case <-ctx.Done():
@@ -163,7 +180,7 @@ func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, re
 		server.Close()
 		defer peer.Close()
 		if conn.contract {
-			session.Contract, err = conn.fetchContract(startup, m)
+			session.Contract, err = conn.fetchContract(h.hooks.outgoing(startup), m)
 			if err != nil {
 				return fmt.Errorf("module contract: %w", err)
 			}
@@ -185,6 +202,8 @@ func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, re
 		}
 		payload := map[string]string{"name": m.Name}
 		_ = h.bus.Publish("core.module.connected", payload)
+		end(nil)
+		end = nil
 		ready()
 		<-peer.Done()
 		_ = h.bus.Publish("core.module.disconnected", payload)
@@ -221,15 +240,10 @@ func (h *Host) server(s *Session, token string, peers chan<- connection, publish
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		// A provider can call back as soon as the WebSocket upgrade completes.
-		registry.SetRequestContext(func(ctx context.Context) context.Context {
-			select {
-			case <-published:
-			case <-ctx.Done():
-			case <-s.Context.Done():
-			}
-			return ctx
-		})
+		if err := h.callbacks(registry, s, published); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		peer, err := rpckit.Accept(w, q, registry)
 		if err != nil {
 			return

@@ -121,11 +121,15 @@ func ServeWithClient(ctx context.Context, name, version string, registry *rpckit
 			ctx = rpckit.WithLongCall(ctx, OperationMethod)
 		}
 	}
-	peer, err := rpckit.Dial(ctx, "ws://local/", rpckit.UnixClient(socket), headers, registry)
+	dialCtx, telemetry := providerObserver(ctx)
+	peer, err := rpckit.Dial(dialCtx, "ws://local/", rpckit.UnixClient(socket), headers, registry)
 	if err != nil {
 		return err
 	}
 	defer peer.Close()
+	if telemetry != nil {
+		go forwardTelemetry(ctx, peer, telemetry)
+	}
 	if run != nil {
 		live, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})

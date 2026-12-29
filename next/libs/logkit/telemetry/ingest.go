@@ -21,7 +21,15 @@ type Policy struct {
 
 // Policy advertises a floor. Each destination applies its own component rules.
 func (p *Pipeline) Policy() Policy {
-	if p == nil || !p.opts.Tracing && !p.opts.Remote.Logs {
+	if p == nil {
+		return Policy{}
+	}
+	return p.opts.Policy()
+}
+
+// Policy exposes the launch policy before the host opens its files.
+func (o Options) Policy() Policy {
+	if !o.Tracing && !o.Remote.Logs {
 		return Policy{}
 	}
 	level := slog.LevelError
@@ -31,13 +39,13 @@ func (p *Pipeline) Policy() Policy {
 			level = min(level, v)
 		}
 	}
-	if p.opts.Tracing {
-		include(p.opts.Local)
+	if o.Tracing {
+		include(o.Local)
 	}
-	if p.opts.Remote.Logs {
-		include(p.opts.Remote.Levels)
+	if o.Remote.Logs {
+		include(o.Remote.Levels)
 	}
-	return Policy{Tracing: p.opts.Tracing, Logs: true, LogLevel: level.String()}
+	return Policy{Tracing: o.Tracing, Logs: true, LogLevel: level.String()}
 }
 
 var errBatch = errors.New("invalid telemetry batch")

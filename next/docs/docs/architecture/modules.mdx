@@ -268,3 +268,19 @@ Module API 1.3 adds four independent method grants.
   directory. Supply the relative source directory, reviewed layer hashes,
   name and tag. Replacing a tag requires its current digest. Core verifies
   the layers before committing the tag. Registry credentials stay in Core.
+
+## Tracing provider calls
+
+With [tracing enabled](../support.mdx#trace-a-thread-or-agent), follow
+`core.module.invoke` to `provider.rpc.call` and `core.module.callback`.
+Each event delivery uses `core.module.event`. A stream records its first
+read, including on resume. Provider restart attempts have separate launch
+spans. The host excludes module names, payloads and private error messages.
+
+At launch the host passes only signal flags and a log threshold in
+`TARIBOY_MODULE_TELEMETRY`. The shipped Go provider SDK propagates the
+parent per RPC. Every 250 ms it attempts to drain up to 64 records
+(64 KiB) to the authenticated peer via a private `core.telemetry`
+notification. The receiver checks the current launch and accepts at most
+600 submissions per minute from it. Congestion or shutdown can drop
+records. The notification cannot grant access to any Core method.

@@ -21,6 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
@@ -94,6 +95,16 @@ func run(parent context.Context, c config.Config, control *transport.Settings) (
 	if c.Tracing.Enabled {
 		opts.TracerProvider = &provider
 	}
+	signals, err := c.TelemetryOptions()
+	if err != nil {
+		return err
+	}
+	opts.ProcessPolicy = observe.Policy(signals.Policy())
+	if opts.ProcessPolicy.Logs {
+		opts.Collect = func(data []byte, channel string) error {
+			return control.Telemetry.Ingest(data, channel)
+		}
+	}
 	opts.ThreadIdleTimeout = c.ThreadIdleTimeout
 	var proxy *aiproxy.Proxy
 	opts.RemoveAgent = func(ctx context.Context, name string, removeFiles func() error) error {
@@ -138,7 +149,7 @@ func run(parent context.Context, c config.Config, control *transport.Settings) (
 	if err != nil {
 		return err
 	}
-	host, err := openTelemetry(control, log)
+	host, err := openTelemetry(control, log, signals)
 	if err != nil {
 		return err
 	}

@@ -25,6 +25,7 @@ func diagnosticName(s string) bool {
 		"thread changed", "thread observation failed", "thread poll failed", "mail expiration", "iteration loop",
 		"iteration", "iteration ended", "iteration log unavailable", "agent API", "remove iteration programs",
 		"module assets unavailable", "module program conflicts with PATH, use ttool instead",
+		"core.module", "core.module.invoke", "core.module.event", "core.module.operation", "core.module.callback", "core.module.start", "core.module.stop", "core.module.launch", "core.module.stream",
 		"core.runtime", "core.runtime.start", "core.runtime.recover",
 		"core.thread", "core.thread.create", "core.thread.send", "core.thread.history_wait", "core.thread.refresh_wait",
 		"core.thread.read", "core.thread.ensure", "core.thread.launch", "core.thread.ready", "core.thread.delivery",
@@ -44,14 +45,10 @@ func diagnosticName(s string) bool {
 	return transport.RPCName(s)
 }
 
-func openTelemetry(control *transport.Settings, base *logkit.Log) (*slog.Logger, error) {
+func openTelemetry(control *transport.Settings, base *logkit.Log, opts telemetry.Options) (*slog.Logger, error) {
 	c := control.Config
 	if !c.Tracing.Enabled && !c.Telemetry.OTLP.Logs && !c.Logging.Console.Enabled && len(c.Logging.Components) == 0 {
 		return base.Logger, nil
-	}
-	opts, err := c.TelemetryOptions()
-	if err != nil {
-		return nil, err
 	}
 	level := new(slog.LevelVar)
 	level.Set(opts.System.Level)

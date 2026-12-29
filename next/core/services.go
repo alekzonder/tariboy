@@ -6,16 +6,20 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/alekzonder/tariboy/next/core/internal/module"
 	"github.com/alekzonder/tariboy/next/core/internal/service"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // Services resolves qualified methods and tools against live provider sessions.
 type Services struct {
-	host interface {
+	runtime *Runtime
+	host    interface {
 		Ready(string) *module.Session
 		Active() []*module.Session
 	}
@@ -110,7 +114,15 @@ func (s *Services) tool(ctx context.Context, agent, id, tool string, params json
 	return nil, service.Denied()
 }
 
-func (s *Services) invoke(ctx context.Context, p *module.Session, method string, params json.RawMessage, caller moduleproto.Caller, tool string) (any, error) {
+func (s *Services) invoke(ctx context.Context, p *module.Session, method string, params json.RawMessage, caller moduleproto.Caller, tool string) (result any, err error) {
+	if s.runtime != nil {
+		var end func(error)
+		ctx, end = s.runtime.beginModule(ctx, "core.module.invoke")
+		defer func() { end(err) }()
+		if caller.Iteration != "" {
+			s.runtime.annotate(ctx, attribute.String("iteration_id", caller.Iteration))
+		}
+	}
 	grant := func(ctx context.Context) bool {
 		if !p.Manifest.CallerContext {
 			grants, err := s.grants(ctx, caller.Name)
@@ -181,10 +193,11 @@ func (s *Services) StreamSource(method string, params json.RawMessage) (string, 
 		if decl.Name != method || decl.Stream == nil {
 			continue
 		}
+		var subscribed atomic.Bool
 		return decl.Stream.Mode, func(ctx context.Context, c rpckit.Cursor) (rpckit.Page[json.RawMessage], error) {
 			var page rpckit.Page[json.RawMessage]
 			active := func(context.Context) bool { return s.host.Ready(owner) == p }
-			_, err := service.Checked(ctx, p.Context, active, func(ctx context.Context) (any, error) {
+			_, err := service.Checked(ctx, p.Context, active, func(ctx context.Context) (_ any, err error) {
 				if version := rpckit.APIVersion(ctx); version != "" && !rpckit.CompatibleAPI(p.Contract.Version, version) {
 					return nil, &rpckit.Error{Code: rpckit.IncompatibleAPI, Message: "incompatible module API"}
 				}
@@ -194,10 +207,35 @@ func (s *Services) StreamSource(method string, params json.RawMessage) (string, 
 					return nil, rpckit.ErrBusy
 				}
 				in := moduleproto.StreamRead[json.RawMessage]{Caller: moduleproto.Caller{Kind: "operator", Name: "local"}, Params: params, Cursor: c}
+				if s.runtime != nil && subscribed.CompareAndSwap(false, true) {
+					var end func(error)
+					ctx, end = s.runtime.beginModule(ctx, "core.module.stream")
+					defer func() { end(err) }()
+				}
 				return nil, p.Peer.Call(rpckit.WithAPIVersion(ctx, ""), "stream."+local, in, &page)
 			})
 			return page, err
 		}
 	}
 	return "", nil
+}
+
+func (r *Runtime) beginModule(ctx context.Context, name string) (context.Context, func(error)) {
+	ctx, end := r.begin(ctx, name)
+	if r.opts.ProcessPolicy.Tracing {
+		ctx = rpckit.WithTraceparent(ctx, observe.Parent(ctx))
+	}
+	return ctx, end
+}
+
+type moduleClient struct {
+	moduleproto.Client
+	runtime *Runtime
+}
+
+func (c moduleClient) Call(ctx context.Context, method string, params, result any) error {
+	ctx, end := c.runtime.beginModule(ctx, "core.module.event")
+	err := c.Client.Call(ctx, method, params, result)
+	end(err)
+	return err
 }
