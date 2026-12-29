@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -143,5 +144,5 @@ func (h handler) Handle(ctx context.Context, s slog.Record) error {
 	if err != nil {
 		return err
 	}
-	return h.log.write(append(b, '\n'))
+	return h.log.write(append(b, '\n'), syscall.LOCK_EX)
 }

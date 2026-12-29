@@ -42,7 +42,7 @@ func (e exporter) ForceFlush(context.Context) error { return nil }
 
 func (e exporter) ExportSpans(_ context.Context, spans []sdktrace.ReadOnlySpan) error {
 	for _, s := range spans {
-		if !safeName(s.Name()) || !safeName(s.InstrumentationScope().Name) {
+		if !safeName(s.Name()) || !safeName(s.InstrumentationScope().Name) || !e.p.opts.allowed(s.Name()) || !e.p.opts.allowed(s.InstrumentationScope().Name) {
 			continue
 		}
 		sc := s.SpanContext()
@@ -56,7 +56,7 @@ func (e exporter) ExportSpans(_ context.Context, spans []sdktrace.ReadOnlySpan) 
 			r.attr(a)
 		}
 		for _, ev := range s.Events() {
-			if !safeName(ev.Name) {
+			if !safeName(ev.Name) || !e.p.opts.allowed(ev.Name) {
 				continue
 			}
 			var attrs Record

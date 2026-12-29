@@ -236,7 +236,7 @@ func (l *Log) rotate(info os.FileInfo) error {
 	return err
 }
 
-func (l *Log) write(b []byte) error {
+func (l *Log) write(b []byte, lockMode int) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.failure != nil {
@@ -248,7 +248,10 @@ func (l *Log) write(b []byte) error {
 	info, err := l.file.Stat()
 	if err == nil && info.Size() > 0 && (info.Size()+int64(len(b)) > l.opts.MaxSize || time.Since(info.ModTime()) > l.opts.MaxAge) {
 		var lock *os.File
-		lock, err = lockDirectory(l.dir, syscall.LOCK_EX)
+		lock, err = lockDirectory(l.dir, lockMode)
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return err
+		}
 		if err == nil {
 			defer lock.Close()
 			err = l.rotate(info)
@@ -279,5 +282,5 @@ func (l *Log) WriteJSON(record any) error {
 	if err != nil {
 		return err
 	}
-	return l.write(append(data, '\n'))
+	return l.write(append(data, '\n'), syscall.LOCK_EX|syscall.LOCK_NB)
 }

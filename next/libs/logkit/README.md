@@ -78,3 +78,8 @@ drops new records. Warn receives a loss estimate at most once per minute
 and on close, counting an entire batch on partial rejection. Keep the
 callback quick and independent of this pipeline. Shutdown allows up to
 three seconds for network delivery. A crash can lose queued records.
+
+Set Options.Allow to restrict names and messages to a host-owned catalog.
+When omitted, the embedding application is responsible for those constants.
+Do not pass untrusted input as a message. The telemetry writer drops a
+record on rotation lock contention so a reader cannot stall shutdown.
