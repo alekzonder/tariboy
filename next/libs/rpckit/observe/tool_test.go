@@ -1,6 +1,7 @@
 package observe
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -136,5 +137,38 @@ func TestToolClientWithoutTracing(t *testing.T) {
 	}
 	if calls.Load() != 4 || gets.Load() != 3 || uploads.Load() != 1 {
 		t.Fatal(calls.Load(), gets.Load(), uploads.Load())
+	}
+}
+
+func TestToolCallShortDeadline(t *testing.T) {
+	path := toolSocket(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rpc" {
+			<-r.Context().Done()
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	})
+	c := NewToolClient(path, "token")
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Millisecond)
+	defer cancel()
+	if err := c.Call(ctx, "core.mail.list", struct{}{}, nil); err == nil || err.Error() != "RPC HTTP status 403" {
+		t.Fatal(err)
+	}
+}
+
+func TestBindToolLogsOnly(t *testing.T) {
+	b := New("tool", Policy{Logs: true, LogLevel: "DEBUG"})
+	_, end := b.Begin(t.Context(), "tool.rpc.mail")
+	end(nil)
+	id := "iter_11111111-2222-3333-4444-555555555555"
+	data := BindTool(b.Drain(), "tool.rpc.mail", id)
+	if strings.Count(string(data), id) != 2 || strings.Contains(string(data), "trace_id") {
+		t.Fatal(string(data))
+	}
+	for _, bad := range []string{string(data), `[{"name":"tool.rpc.mail","agent_instance_id":"forged"}]`, `[{"name":"tool.rpc.mail"}] []`} {
+		if BindTool([]byte(bad), "tool.rpc.mail", id) != nil {
+			t.Fatal("accepted foreign identity or trailing data")
+		}
 	}
 }

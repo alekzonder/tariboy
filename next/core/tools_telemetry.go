@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/core/internal/service"
@@ -45,25 +44,11 @@ func (r *Runtime) allowedTool(ctx context.Context, name, id, grant string) strin
 	if grant == "mail" {
 		return "tool.rpc.mail"
 	}
-	if strings.Contains(grant, ".") {
+	tools, err := r.Services.Tools(ctx, name)
+	if err == nil && slices.Contains(tools, grant) {
 		return "tool.rpc.invoke"
 	}
 	return ""
-}
-
-// The host validates the full wire schema. First restrict this batch to
-// the operation permitted by the current iteration grant.
-func matchesTool(data []byte, action string) bool {
-	var rows []struct{ Name, Message string }
-	if json.Unmarshal(data, &rows) != nil || len(rows) == 0 || len(rows) > 64 {
-		return false
-	}
-	for _, r := range rows {
-		if !(r.Name == action && r.Message == "" || r.Name == "" && r.Message == action) {
-			return false
-		}
-	}
-	return true
 }
 
 func (r *Runtime) toolTelemetry(w http.ResponseWriter, q *http.Request, name, id string, limit *service.BatchLimit) {
@@ -103,7 +88,8 @@ func (r *Runtime) toolTelemetry(w http.ResponseWriter, q *http.Request, name, id
 		_ = json.NewEncoder(w).Encode(r.opts.ProcessPolicy)
 		return
 	}
-	if !matchesTool(data, action) || r.opts.Collect(data, "tool") != nil {
+	data = observe.BindTool(data, action, id)
+	if data == nil || r.opts.Collect(data, "tool") != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}

@@ -262,7 +262,8 @@ The private iteration socket authenticates policy discovery and uploads with
 the same bearer as mail and tool calls. The host checks the current launch,
 shim lock and grants before collecting a batch. Tool discovery is available
 to the active iteration. Mail requires the mail grant and invoking a tool
-requires its specific grant. Each iteration can submit up to 600 batches
+requires its specific grant and a running provider. The host adds the
+verified iteration ID, even in logs-only mode. Each iteration can submit up to 600 batches
 per minute, each limited to 64 records and 64 KiB. Records carry fixed
 operation names. No tool arguments, message content or terminal output
 are collected. Treat client timing and trace identifiers as untrusted.
