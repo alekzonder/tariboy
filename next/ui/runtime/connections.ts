@@ -348,6 +348,8 @@ export function createConnections(
       ? undefined
       : createConnection({
           baseUrl: server.url,
+          telemetry: async (...args) =>
+            (await import("./telemetry")).createTelemetry(...args),
           auth: server.mode === "local" ? anonymous() : session(),
         });
     const client = fixture?.client(id) ?? transport!;

@@ -436,3 +436,134 @@ test('Core 1.12 accepts attachments and rejects environment changes before dispa
   await assert.rejects(iteration.start({ name: 'sample', environment: {} }), incompatible)
   assert.deepEqual(frames, ['1.9.0'])
 })
+
+test('private telemetry follows each HTTP and socket RPC, retires on profile change, and never resets auth', async t => {
+  const { baseUrl, state } = await target(t, 'observed')
+  state.token = 'private'
+  const nativeFetch = fetch
+  const uploads: { instance: string | null, data: unknown }[] = []
+  const headers: (string | null)[] = []
+  let discoveries = 0, closed = 0, started = 0
+  const submits: Array<(rows: unknown[]) => Promise<void>> = []
+  const outcomes: unknown[] = []
+  const parent = (i: number) => '00-11111111111111111111111111111111-' + String(i).padStart(16, '0') + '-01'
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    const h = new Headers(init.headers)
+    if (url.pathname === '/prefix/rpc') headers.push(h.get('traceparent'))
+    if (url.href !== baseUrl + '/telemetry') return nativeFetch(url, init)
+    assert.equal(h.get('authorization'), 'Bearer private')
+    assert.equal(h.get('traceparent'), null)
+    if (init.method === 'GET') {
+      discoveries++
+      return Response.json({ instance: 'daemon.' + discoveries, tracing: discoveries === 1, logs: true, log_level: 'DEBUG' })
+    }
+    uploads.push({ instance: h.get('x-tariboy-instance'), data: JSON.parse(String(init.body)) })
+    return new Response(null, { status: uploads.length === 1 ? 204 : 403 })
+  })
+  const c = createConnection({ baseUrl, auth: bearer('private'), telemetry: async (policy, submit) => {
+    submits.push(submit)
+    return {
+      begin() {
+        started++
+        return { traceparent: parent(started), end(error?: unknown) { outcomes.push(error) } }
+      },
+      close() { closed++ },
+    }
+  } })
+  t.after(() => c.close())
+  await c.refresh()
+  await c.refresh()
+  assert.equal(submits.length, 1)
+  await Promise.all([c.call('core.read', {}, version), c.call('core.read', {}, version, ws), c.call('core.read', {}, version, ws)])
+  assert.deepEqual(headers, [parent(1)])
+  const frames = state.frames.map(frame => JSON.parse(frame))
+  assert.deepEqual(frames.filter(frame => frame['x-tariboy-traceparent']).map(frame => frame['x-tariboy-traceparent']).sort(), [parent(2), parent(3)])
+  assert.ok(frames.every(frame => !Object.keys(frame.params).length))
+  assert.deepEqual(outcomes, [undefined, undefined, undefined])
+  await submits[0]!([{ kind: 'span' }])
+  await submits[0]!(Array(65).fill({}))
+  await submits[0]!(['あ'.repeat(22000)])
+  assert.deepEqual(uploads, [{ instance: 'daemon.1', data: [{ kind: 'span' }] }])
+  await c.reconnect({ restore: false })
+  assert.equal(closed, 1)
+  assert.equal(discoveries, 2)
+  await submits[0]!([{}])
+  await c.call('core.read', {}, version)
+  assert.equal(headers.at(-1), null)
+  await submits[1]!([{}])
+  assert.equal(uploads.length, 2)
+  assert.equal(uploads[1]?.instance, 'daemon.2')
+  await c.call('core.read', {}, version)
+  c.close()
+  await submits[1]!([{}])
+  assert.equal(uploads.length, 2)
+})
+
+test('stalled or disabled telemetry does not delay a write or resurrect a retired session', async t => {
+  const { baseUrl, state } = await target(t, 'offline')
+  const nativeFetch = fetch
+  let lookups = 0, factories = 0
+  const delayed = Promise.withResolvers<Response>()
+  t.mock.method(globalThis, 'fetch', (url: URL, init: RequestInit) => {
+    if (url.href !== baseUrl + '/telemetry') return nativeFetch(url, init)
+    lookups++
+    return lookups === 1 ? delayed.promise : Response.json({ instance: 'new', tracing: false, logs: false, log_level: '' })
+  })
+  const c = createConnection({ baseUrl, auth: anonymous(), telemetry: async () => { factories++; throw Error() } })
+  t.after(() => c.close())
+  await assert.rejects(c.call('core.write', {}, version, { signal: AbortSignal.timeout(1000) }), { name: 'ConnectionError' })
+  assert.equal(lookups, 1)
+  assert.equal(state.frames.length, 1)
+  await c.reconnect()
+  delayed.resolve(Response.json({ instance: 'old', tracing: true, logs: true, log_level: 'DEBUG' }))
+  await c.call('core.read', {}, version)
+  assert.equal(lookups, 2)
+  assert.equal(factories, 0)
+})
+
+test('start a UI action before catalog checks and a transport child only on dispatch', async t => {
+  const { baseUrl } = await target(t, 'action')
+  const nativeFetch = fetch
+  const phases: string[] = []
+  t.mock.method(globalThis, 'fetch', (url: URL, init: RequestInit) => {
+    if (url.href !== baseUrl + '/telemetry') return nativeFetch(url, init)
+    return Response.json({ instance: 'local', tracing: false, logs: true, log_level: 'INFO' })
+  })
+  const c = createConnection({ baseUrl, auth: anonymous(), telemetry: async () => ({
+    begin(method) {
+      phases.push(method)
+      return {
+        get traceparent() { phases.push('dispatch'); return undefined },
+        end(error) { phases.push(error ? 'failed' : 'ok'); throw Error('broken observer') },
+      }
+    },
+    close() { throw Error('broken observer') },
+  }) })
+  await c.refresh()
+  await assert.rejects(c.call('core.missing', {}, version), { name: 'CompatibilityError' })
+  await c.call('core.read', {}, version)
+  c.close()
+  assert.deepEqual(phases, ['core.missing', 'failed', 'core.read', 'dispatch', 'ok'])
+})
+
+test('invalid parents and envelope overhead never displace a valid socket request', async t => {
+  const { baseUrl, state } = await target(t, 'size')
+  const nativeFetch = fetch
+  t.mock.method(globalThis, 'fetch', (url: URL, init: RequestInit) => {
+    if (url.href !== baseUrl + '/telemetry') return nativeFetch(url, init)
+    return Response.json({ instance: 'local', tracing: true, logs: true, log_level: 'DEBUG' })
+  })
+  let parent = '00-00000000000000000000000000000000-2222222222222222-01'
+  const c = createConnection({ baseUrl, auth: anonymous(), telemetry: async () => ({
+    begin: () => ({ traceparent: parent, end() {} }), close() {},
+  }) })
+  t.after(() => c.close())
+  await c.refresh()
+  await c.call('core.read', { value: '' }, version, ws)
+  parent = '00-11111111111111111111111111111111-2222222222222222-01'
+  const size = 1024 * 1024 - state.frames[0]!.length
+  await c.call('core.read', { value: 'x'.repeat(size) }, version, ws)
+  assert.equal(state.frames[1]!.length, 1024 * 1024)
+  assert.equal(state.frames.length, 2)
+  assert.ok(state.frames.every(frame => !frame.includes('x-tariboy-traceparent')))
+})

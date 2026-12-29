@@ -9,6 +9,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
@@ -34,6 +35,7 @@ export async function daemon(
   origin: string,
   seed?: string,
   harness: "opencode" | "codex" = "opencode",
+  tracing = false,
 ) {
   const address = await freeAddress();
   const url = "http://" + address;
@@ -82,6 +84,12 @@ export async function daemon(
       TARIBOY_SHELL_ENV: "1",
       TARIBOY_SETTINGS_OPERATORS: "local",
     };
+    if (tracing) {
+      env.TARIBOY_CONFIG = home + "/config.yaml";
+      writeFileSync(env.TARIBOY_CONFIG, "tracing:\n  enabled: true\n", {
+        mode: 0o600,
+      });
+    }
     child = spawn(
       bin + "/tariboyd",
       [

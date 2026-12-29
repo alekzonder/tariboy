@@ -179,8 +179,7 @@ function Editor({
   );
   const running = values(snapshot.running);
   const next = values(snapshot.next);
-  const saved = { ...next, ...snapshot.file };
-  if (!saved.mode) saved.mode = "legacy";
+  const saved = values(snapshot.file, next);
   const draft = { ...saved, ...changes };
   for (const field of settings) {
     const mode = field.key.startsWith("auth.") ? "secure" : field.mode;
@@ -355,7 +354,7 @@ function Editor({
                 )}
                 {fields
                   .filter((f) => results || !f.mode || f.mode === draft.mode)
-                  .map(({ key, label, hint, options, mode }) => {
+                  .map(({ key, label, hint, options, checkbox, mode }) => {
                     const id = serverId + "-" + key;
                     const canEdit = !locked && (!mode || mode === draft.mode);
                     const props = {
@@ -396,7 +395,7 @@ function Editor({
                         <div>
                           {options ? (
                             <Select {...props} options={options} />
-                          ) : key === "proxy.transcript_bodies" ? (
+                          ) : checkbox ? (
                             <input
                               type="checkbox"
                               id={id}

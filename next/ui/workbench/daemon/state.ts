@@ -43,13 +43,14 @@ export function settingsFor(rpc: RpcClient) {
   return store;
 }
 
-export function values(raw: Values | null): Values {
-  const result = { ...defaults };
-  for (const { key, initial } of settings) {
+export function values(raw: Values | null, resolved?: Values): Values {
+  const result = { ...(resolved ?? defaults) };
+  for (const { key, initial, options } of settings) {
     const v = raw?.[key];
     if (v === undefined) continue;
     if (key === "mode") result.mode = v || "legacy";
-    else if (key === "logging.level") result[key] = v.toLowerCase() || "info";
+    else if (options) result[key] = v.toLowerCase() || initial;
+    else if (resolved) result[key] = v;
     else if (
       v === "0s" ||
       (!v && initial) ||

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { daemon, freeAddress } from "./daemons";
@@ -270,3 +271,99 @@ for (const width of [320, 1366]) {
     }
   });
 }
+
+test("links a web send to the daemon, core and shim without saving the prompt", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const host = new URL("http://" + (await freeAddress()));
+  const bin = process.env.TARIBOY_BROWSER_BIN ?? resolve("bin");
+  const server = await daemon(host.origin, undefined, "opencode", true);
+  try {
+    server.module(
+      "install",
+      resolve(bin, "modules/ui"),
+      "--approved",
+      '{"methods":["core.module.assets"]}',
+    );
+    server.module("config", "set", "ui", "listen", host.host);
+    server.module("enable", "ui");
+    const { id } = await server.thread.create({
+      title: "Trace test",
+      cwd: server.cwd,
+      harness: "opencode",
+      permission_mode: "default",
+    });
+    await page.addInitScript((url) => {
+      localStorage.setItem(
+        "tariboy.workspaces",
+        JSON.stringify({
+          servers: [{ id: "b", name: "Studio", mode: "local", url }],
+          groups: [{ id: "default", name: "Default", serverIds: ["b"] }],
+        }),
+      );
+    }, server.url);
+    const prompt = "private diagnostic marker";
+    const rows = (file: string) =>
+      readFileSync(
+        resolve(server.base, "logs/telemetry", file + ".jsonl"),
+        "utf8",
+      )
+        .split("\n")
+        .slice(0, -1)
+        .map((s) => JSON.parse(s) as Record<string, string>);
+    await page.goto(host.origin + "/w/default/threads");
+    const link = page.getByRole("link", { name: /Trace test/ });
+    await expect(link).toBeVisible();
+    await link.click();
+    const input = page
+      .locator(".canvas")
+      .getByRole("textbox", { name: "Message" });
+    await input.fill(prompt);
+    await expect
+      .poll(() => rows("spans").some((s) => s.service === "operator.web"), {
+        timeout: 10000,
+      })
+      .toBe(true);
+    await input.press("Enter");
+    await expect
+      .poll(
+        () => {
+          const spans = rows("spans");
+          const web = spans.find((s) => s.name === "web.thread.send");
+          if (!web) return [];
+          return spans
+            .filter((s) => s.trace_id === web.trace_id)
+            .map((s) => s.name);
+        },
+        { timeout: 15000 },
+      )
+      .toEqual(
+        expect.arrayContaining([
+          "web.rpc.call",
+          "rpc.core.thread.send",
+          "core.thread.send",
+          "shim.session.send",
+          "shim.harness.send",
+        ]),
+      );
+    const spans = rows("spans");
+    const core = spans.find((s) => s.name === "core.thread.send");
+    expect(core?.thread_id).toBe(id);
+    const logs = rows("logs");
+    expect(
+      logs.some(
+        (l) => l.trace_id === core?.trace_id && l.service === "operator.web",
+      ),
+    ).toBe(true);
+    expect(JSON.stringify([...logs, ...spans])).not.toContain(prompt);
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByLabel("Search settings").fill("tracing.enabled");
+    await page.getByLabel("All settings").check();
+    await expect(
+      page.getByLabel("Enable tracing", { exact: true }),
+    ).toBeChecked();
+  } finally {
+    await server.stop();
+  }
+});

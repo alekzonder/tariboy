@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { RpcError, type RpcClient } from "@tariboy/client";
-import { settingsFor } from "../../workbench/daemon/state";
+import { settingsFor, values } from "../../workbench/daemon/state";
 
 const draft = { "logging.level": "debug" };
 async function setup() {
@@ -67,4 +67,20 @@ test("late settings responses cannot replace a new snapshot after access is revo
   late.resolve({ instance: "old" });
   await pending;
   expect(store.getState().snapshot?.instance).toBe("a");
+});
+
+test("diagnostic selectors reflect server defaults and mixed-case YAML levels", () => {
+  expect(
+    values({
+      "logging.console.output": "",
+      "logging.console.level": "",
+      "telemetry.local.log_level": "INFO",
+      "telemetry.otlp.log_level": "WaRn",
+    }),
+  ).toMatchObject({
+    "logging.console.output": "stderr",
+    "logging.console.level": "warn",
+    "telemetry.local.log_level": "info",
+    "telemetry.otlp.log_level": "warn",
+  });
 });
