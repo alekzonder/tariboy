@@ -437,7 +437,7 @@ test('Core 1.12 accepts attachments and rejects environment changes before dispa
   assert.deepEqual(frames, ['1.9.0'])
 })
 
-test('private telemetry follows each HTTP and socket RPC, retires on profile change, and never resets auth', async t => {
+for (const status of [401, 403, 404, 409]) test(`private telemetry follows each RPC and retires on profile change or HTTP ${status} without resetting auth`, async t => {
   const { baseUrl, state } = await target(t, 'observed')
   state.token = 'private'
   const nativeFetch = fetch
@@ -458,7 +458,7 @@ test('private telemetry follows each HTTP and socket RPC, retires on profile cha
       return Response.json({ instance: 'daemon.' + discoveries, tracing: discoveries === 1, logs: true, log_level: 'DEBUG' })
     }
     uploads.push({ instance: h.get('x-tariboy-instance'), data: JSON.parse(String(init.body)) })
-    return new Response(null, { status: uploads.length === 1 ? 204 : 403 })
+    return new Response(null, { status: uploads.length === 1 ? 204 : status })
   })
   const c = createConnection({ baseUrl, auth: bearer('private'), telemetry: async (policy, submit) => {
     submits.push(submit)
@@ -493,6 +493,7 @@ test('private telemetry follows each HTTP and socket RPC, retires on profile cha
   await submits[1]!([{}])
   assert.equal(uploads.length, 2)
   assert.equal(uploads[1]?.instance, 'daemon.2')
+  assert.equal(closed, 2)
   await c.call('core.read', {}, version)
   c.close()
   await submits[1]!([{}])
