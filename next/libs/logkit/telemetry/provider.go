@@ -22,10 +22,15 @@ func (p *Pipeline) providers() {
 	}
 	e := exporter{p}
 	if p.opts.Tracing {
-		p.spans = sdktrace.NewTracerProvider(sdktrace.WithResource(resource.Empty()), sdktrace.WithSampler(sdktrace.AlwaysSample()), sdktrace.WithSyncer(e))
+		p.spans = sdktrace.NewTracerProvider(sdktrace.WithResource(resource.Empty()), sdktrace.WithSampler(sdktrace.AlwaysSample()),
+			sdktrace.WithRawSpanLimits(sdktrace.SpanLimits{
+				AttributeValueLengthLimit: 256, AttributeCountLimit: 64, EventCountLimit: 128,
+				LinkCountLimit: 32, AttributePerEventCountLimit: 16,
+			}), sdktrace.WithSyncer(e))
 		p.Provider = p.spans
 	}
-	p.logs = sdklog.NewLoggerProvider(sdklog.WithResource(resource.Empty()), sdklog.WithProcessor(sdklog.NewSimpleProcessor(e)))
+	p.logs = sdklog.NewLoggerProvider(sdklog.WithResource(resource.Empty()), sdklog.WithAttributeCountLimit(64),
+		sdklog.WithAttributeValueLengthLimit(2048), sdklog.WithProcessor(sdklog.NewSimpleProcessor(e)))
 	p.bridge = otelslog.NewHandler(p.opts.Service, otelslog.WithLoggerProvider(p.logs))
 }
 
