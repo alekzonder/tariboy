@@ -27,6 +27,7 @@ type Caller interface {
 // Select exactly one credential mode. Client may supply a private CA, client
 // certificate or Unix socket transport. Its redirect policy and jar are ignored.
 type Options struct {
+	Telemetry bool // Read signals policy during operator discovery.
 	Anonymous bool
 	Bearer    string
 	Session   bool
@@ -38,12 +39,14 @@ type Connection struct {
 	admin              *catalogDocument
 	client             http.Client
 	anonymous, session bool
+	telemetry          bool
 	active             atomic.Pointer[account]
 	pending            chan struct{}
 }
 
 // Login replaces this entire scope, so a late reply cannot reach a new account.
 type account struct {
+	signals atomic.Pointer[Telemetry]
 	c       *Connection
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -83,7 +86,7 @@ func New(baseURL string, o Options) (*Connection, error) {
 			return nil, ErrCredentials
 		}
 	}
-	c := &Connection{base: strings.TrimRight(u.String(), "/"), anonymous: o.Anonymous, session: o.Session, pending: make(chan struct{}, 32)}
+	c := &Connection{base: strings.TrimRight(u.String(), "/"), anonymous: o.Anonymous, session: o.Session, telemetry: o.Telemetry, pending: make(chan struct{}, 32)}
 	if o.Client != nil {
 		c.client = *o.Client
 	}
@@ -195,12 +198,18 @@ func (s *account) discover(ctx context.Context) error {
 		s.catalog.Store(s.c.admin)
 		return nil
 	}
+	if t := s.signals.Swap(nil); t != nil {
+		t.retired.Store(true)
+	}
 	var doc catalogDocument
 	if err := s.request(ctx, "/openrpc.json", nil, &doc); err != nil {
 		return err
 	}
 	if doc.APIs == nil || doc.Methods == nil {
 		return errors.New("invalid OpenRPC catalog")
+	}
+	if s.c.telemetry {
+		s.signals.Store(DiscoverTelemetry(ctx, s.rpc))
 	}
 	s.catalog.Store(&doc)
 	return nil
@@ -291,7 +300,9 @@ func (c *Connection) Call(ctx context.Context, method string, params, result any
 	if s.ctx.Err() != nil {
 		return net.ErrClosed
 	}
+	ctx, end := s.signals.Load().Begin(ctx, method)
 	err = caller.Call(ctx, method, params, result)
+	end(err)
 	if e, ok := errors.AsType[*rpckit.Error](err); ok && (e.Code == rpckit.IncompatibleAPI || e.Code == -32601 || e.Code == -32003) {
 		s.catalog.Store(nil)
 		if e.Code == rpckit.IncompatibleAPI {

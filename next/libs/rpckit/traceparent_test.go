@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 const sampleParent = "00-11111111111111111111111111111111-2222222222222222-01"
@@ -59,5 +60,49 @@ func TestObserveCalls(t *testing.T) {
 	}
 	if failed != 2 || len(names) != 2 || names[0] != "fail" || names[1] != "" {
 		t.Fatal(names, failed)
+	}
+}
+
+func TestTraceparentAtWebSocketLimit(t *testing.T) {
+	const envelope = `{"x-tariboy-api":"1.2.3","jsonrpc":"2.0","method":"send","params":{"data":""}}`
+	for _, name := range []string{"call", "notify"} {
+		t.Run(name, func(t *testing.T) {
+			size := MaxMessageSize - len(envelope)
+			if name == "call" {
+				size -= len(`"id":1,`)
+			}
+			data := strings.Repeat("x", size)
+			type payload struct {
+				Data string `json:"data"`
+			}
+			var r Registry
+			received := make(chan bool, 1)
+			check(t, Register(&r, "send", func(ctx context.Context, in payload) (bool, error) {
+				received <- in.Data == data && APIVersion(ctx) == "1.2.3" && Traceparent(ctx) == ""
+				return true, nil
+			}))
+			_, p := pair(t, &r, nil)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			ctx = WithTraceparent(WithAPIVersion(ctx, "1.2.3"), sampleParent)
+			send := func(in payload) error {
+				if name == "call" {
+					return p.Call(ctx, "send", in, nil)
+				}
+				return p.Notify(ctx, "send", in)
+			}
+			check(t, send(payload{data}))
+			select {
+			case ok := <-received:
+				if !ok {
+					t.Fatal("expected intact payload and API version without traceparent")
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if err := send(payload{data + "x"}); err != ErrTooLarge {
+				t.Fatalf("oversized request returned %v", err)
+			}
+		})
 	}
 }
