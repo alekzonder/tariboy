@@ -94,6 +94,7 @@ type source struct {
 	store   stores.Store
 	native  []string
 	servers []LibraryEntry
+	synced  map[string]bool
 }
 
 func (c *Catalog) myStore() stores.Store {
@@ -131,6 +132,11 @@ func (c *Catalog) nativeSources(ctx context.Context, q LibraryQuery) ([]source, 
 			id := fmt.Sprintf("home:%s:%x", name, sha256.Sum256([]byte(dir)))
 			root := filepath.Dir(dir)
 			label := filepath.Base(root)
+			if name == "opencode" && label == ".claude" {
+				if sync, ok := claudeSync(dir); ok {
+					all = append(all, sync)
+				}
+			}
 			if strings.Contains(filepath.ToSlash(root), "/plugins/cache/") {
 				label = filepath.Base(filepath.Dir(root)) + " · " + label
 			}
@@ -191,7 +197,11 @@ func (c *Catalog) inventory(s source) (stores.Inventory, error) {
 			problem = errors.New("native skills directory unavailable")
 			continue
 		}
-		inv.Skills = append(inv.Skills, stores.SkillRows(dir)...)
+		rows := stores.SkillRows(dir)
+		if s.synced != nil {
+			rows = slices.DeleteFunc(rows, func(row stores.Skill) bool { return !s.synced[row.Name] })
+		}
+		inv.Skills = append(inv.Skills, rows...)
 	}
 	return inv, problem
 }

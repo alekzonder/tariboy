@@ -158,6 +158,11 @@ check its path, revision, contents and available actions.
   reads installed files without running plugins.
   Opening Library from a personal thread uses its directory. Choosing another
   directory here changes discovery only.
+- **Claude.ai Sync** shows the local skills downloaded by Claude Code
+  under `~/.claude/skills/synced/`. OpenCode reads these nested skills.
+  Search for `$s/deep-research` in an OpenCode thread. Library uses the
+  manifest of a single marked account directory and skips ambiguous caches.
+  The source is read-only. Manage these skills on Claude.ai.
 - **Add source** registers a server directory, Git branch, read-only archive
   or a specific Registry image. For new directories use an existing absolute
   path below `TARIBOY_BASE_DIR/modules/library/data/sources`.
