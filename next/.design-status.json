@@ -1,0 +1,14 @@
+{
+  "phase": "implementation",
+  "selectedConcept": "B",
+  "conceptApproved": true,
+  "designApproved": true,
+  "productionDevelopmentAllowed": true,
+  "designVersion": "0.2.0",
+  "approvedVersion": "0.2.0",
+  "visualReviewCompleted": true,
+  "qaCompleted": true,
+  "reviewScope": "Gate 2 · Inspector",
+  "baseRevision": "323059e4",
+  "conceptVersion": "0.1.0"
+}

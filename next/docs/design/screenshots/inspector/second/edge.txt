@@ -1,0 +1,74 @@
+screen mobile {"width":390,"docWidth":390,"height":844,"docHeight":844,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen tablet {"width":768,"docWidth":768,"height":1024,"docHeight":1024,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen small-phone {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen mobile-history {"width":390,"docWidth":390,"height":844,"docHeight":844,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen mobile-run {"width":390,"docWidth":390,"height":844,"docHeight":844,"focus":"plain","axe":[]}
+screen mobile-draft {"width":390,"docWidth":390,"height":844,"docHeight":844,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen long-content {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen loading {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen history-error {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+pass history-error
+screen offline {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+pass offline
+screen rejected {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+edit focus TEXTAREA
+pass rejected
+screen unconfirmed {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+pass unconfirmed
+screen failed {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen session-conflict {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen retry-upload {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"","axe":[]}
+retry state ault.
+
+Fix the update and add a regression test.
+Read the update handler · completed
+
+I changed the handler to apply only the fields supplied in the request. The new test switches models and checks that the timeout stays at 120 seconds.
+
+Run the regression test · Running
+Check the same timeout with a different model.
+test-config.txt
+13 B
+Thinking
+Codex
+GPT-5.4
+· medium
+Studio A · /projects/tariboy
+pass retry-upload
+screen large-draft {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen permission {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+pass permission
+screen draft-destination {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+pass draft-destination
+screen reset-session {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"icon","axe":[]}
+pass reset-session
+screen attach-files {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen previous-thread {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"plain thread-switch","axe":[]}
+screen branch {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"plain thread-switch","axe":[]}
+screen automatic-runs {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"icon","axe":[]}
+screen actions {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"plain agent-option","axe":[]}
+screen stopped {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen new-agent {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"","axe":[]}
+screen agent-details {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"icon","axe":[]}
+screen stop-agent {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"icon","axe":[]}
+screen active {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen personal {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+focus after back true
+focus after esc true
+screen first-task {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+pass active
+screen saved-thread {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen fresh {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen thread-history {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen runs {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen run-details {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"plain","axe":[]}
+fresh limits [ 568, 568, 509.90625 ]
+screen logs {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"plain","axe":[]}
+send after choice { x: 255, y: 465.90625, width: 44, height: 44 } true
+send after wheel { x: 255, y: 465.90625, width: 44, height: 44 }
+pass fresh
+screen agent-settings {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"","axe":[]}
+pass agent-settings
+screen command-output {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen all-agents {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
+screen new-personal-thread {"width":320,"docWidth":320,"height":568,"docHeight":568,"focus":"sb-main-fullscreen sb-show-main","axe":[]}
