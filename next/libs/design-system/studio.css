@@ -729,6 +729,22 @@
     max-height: 30%;
     overflow: auto;
   }
+  .module-refresh-warning {
+    display: flex;
+    gap: var(--tb-space-10);
+    padding: var(--tb-space-8) var(--tb-space-10);
+    margin-block: var(--tb-space-8);
+    border-radius: var(--tb-radius-button);
+    background: #fff3de;
+    color: #82490f;
+    font-size: var(--tb-text-label);
+    line-height: var(--tb-leading-normal);
+    text-wrap: balance;
+    svg {
+      flex: none;
+      margin-top: 1px;
+    }
+  }
   .studio-tools > button:last-child {
     gap: 4px;
   }

@@ -172,7 +172,11 @@ test("failed script loads can recover on a later successful refresh of the same 
   window.dispatchEvent(new Event("focus"));
   await vi.waitFor(() => expect(runtime.hasModule(entry.id)).toBe(true));
   expect(activate).toHaveBeenCalledOnce();
-  expect(report).toHaveBeenLastCalledWith({ messages: [], reload: false });
+  expect(report).toHaveBeenLastCalledWith({
+    messages: [],
+    reload: false,
+    refreshFailed: false,
+  });
   stop();
 });
 
@@ -180,4 +184,36 @@ test("hosts before typed slots reject the Library extension", async () => {
   const manifest = await import("../../../modules/library/ui/manifest.json");
   const { compatible } = await import("@tariboy/client");
   expect(compatible("0.1.0", manifest.sdk)).toBe(false);
+});
+
+test("clears the refresh warning when the catalog is available again", async () => {
+  const model = createWorkspaces({ servers: [] });
+  const report = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json([])),
+  );
+  const stop = startModules({ ...createRegistry(), model, report });
+  try {
+    await vi.waitFor(() =>
+      expect(report).toHaveBeenLastCalledWith({
+        refreshFailed: true,
+        messages: [],
+        reload: false,
+      }),
+    );
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() =>
+      expect(report).toHaveBeenLastCalledWith({
+        refreshFailed: false,
+        messages: [],
+        reload: false,
+      }),
+    );
+  } finally {
+    stop();
+  }
 });

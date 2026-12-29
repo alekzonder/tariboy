@@ -1101,3 +1101,25 @@ test("Studio puts personal threads before agents and keeps empty views accessibl
   fireEvent.click(screen.getByRole("link", { name: "Needs you" }));
   await screen.findByText("Nothing needs your attention.");
 });
+
+test("the sidebar marks a module refresh failure until the catalog recovers", () => {
+  const runtime = createRegistry();
+  runtime.register(core);
+  const model = createWorkspaces(createScenario("studio"));
+  const message = "Could not refresh UI modules.";
+  const view = (refreshFailed: boolean) => (
+    <Provider runtime={runtime} workspaces={model}>
+      <Workbench
+        studio={{}}
+        modules={{ messages: [], reload: false, refreshFailed }}
+      />
+    </Provider>
+  );
+  const { rerender } = render(view(true));
+  const notice = screen.getByText(message);
+  expect(notice.closest('[role="status"]')).toBeTruthy();
+  expect(notice.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+  rerender(view(false));
+  expect(screen.queryByText(message)).toBeNull();
+});

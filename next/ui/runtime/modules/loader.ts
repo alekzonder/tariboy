@@ -4,7 +4,11 @@ import type { Workspaces } from "../workspaces";
 import { accepts, validate, type Manifest } from "./catalog";
 import { importModule, shared } from "./shared";
 
-export type ModuleStatus = { messages: string[]; reload: boolean };
+export type ModuleStatus = {
+  messages: string[];
+  reload: boolean;
+  refreshFailed: boolean;
+};
 type Runtime = Registry & {
   model: Workspaces;
   report(status: ModuleStatus): void;
@@ -71,7 +75,6 @@ export function startModules(runtime: Runtime): Dispose {
     const ids = groups.find((group) => group.id === workspace)!.serverIds;
     const states = model.connections.states.getState();
     const messages = [...warnings];
-    if (offline) messages.push("Could not refresh UI modules.");
     let reload = false;
     for (const [id, current] of active) {
       if (current.manifest.digest !== catalog.get(id)?.digest) remove(id);
@@ -112,7 +115,11 @@ export function startModules(runtime: Runtime): Dispose {
       active.set(id, next);
       void activate(next);
     }
-    report({ messages: [...new Set(messages)], reload });
+    report({
+      messages: [...new Set(messages)],
+      reload,
+      refreshFailed: offline,
+    });
   }
 
   async function refresh() {
