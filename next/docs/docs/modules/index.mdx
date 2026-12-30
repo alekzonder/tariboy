@@ -72,6 +72,26 @@ and API. Disabling it removes those commands. Existing connections keep using
 their files. Registry authentication, pull and agent launches from installed
 images work on a fresh daemon without Library.
 
+## Configure a module from Settings
+
+In **Settings**, choose a workspace and server. **Modules** lists the installed
+modules on that server that declare configuration. Select one or search by
+name, field label, help text or dotted key. Results are editable. The arrow
+beside a match opens the field in its module. **All settings** includes other
+servers and identifies which server owns each result.
+
+Select **Review changes** and check the server, module and values before
+saving. The server validates the batch and rejects stale revisions. Refresh
+and review the latest values if someone else changed the configuration.
+Restart the affected module to apply the saved changes. Disabled modules
+read them when enabled. Restarting UI Host can interrupt this browser's
+connection. Drafts and restart reminders live in memory in the current
+browser session.
+
+This requires Core API 1.18 or later and [settings operator
+access](../security-controls.mdx#daemon-settings). Secret fields are excluded.
+Use the local editor for credentials.
+
 ## Configure a local module
 
 A configurable module declares `"assets": {"config": "assets/config"}`
@@ -97,6 +117,9 @@ declare the following settings.
 ```
 
 This format supports nested objects and string, integer and boolean fields.
+A scalar may declare a plain-text `label` and `hint` for Settings. The
+server expands `$TARIBOY_BASE_DIR` in hints. Keep credentials out of these
+strings and mark sensitive fields with `"secret": true`.
 Use lowercase identifier keys, give each scalar a default and use Go
 regular expressions for string patterns. Never ship a credential as a
 default. The provider imports

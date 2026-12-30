@@ -179,8 +179,15 @@ check its path, revision, contents and available actions.
   manifest of a single marked account directory and skips ambiguous caches.
   The source is read-only. Manage these skills on Claude.ai.
 - **Add source** registers a server directory, Git branch, read-only archive
-  or a specific Registry image. For new directories use an existing absolute
-  path below `TARIBOY_BASE_DIR/modules/library/data/sources`.
+  or a specific Registry image. Use an existing absolute directory without
+  symlinks. By default it must be below `TARIBOY_BASE_DIR/modules/library/data/sources`.
+  To register other directories, select the server in **Settings**, open
+  **Modules → Library**, clear **Restrict directory sources**, save and
+  restart Library. To apply the same change locally, run
+  `tariboy module config set library sources.restrict_directory false`
+  and `tariboy module restart library`.
+  Copy skills, MCP servers and image sources outside the module data directory
+  to My Library before attaching or building them.
   Refresh a failed source to retry. Save local edits and publish outstanding
   commits before replacing or removing a managed checkout.
 - For Git, **Publish to Source** copies source files. Review the branch and

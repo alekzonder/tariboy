@@ -1,6 +1,6 @@
 {
   "reviewScope": "Settings · server and module configuration",
-  "phase": "implementation",
+  "phase": "implementation_reviewed",
   "selectedConcept": "Existing Settings with server modules",
   "conceptApproved": true,
   "designApproved": true,

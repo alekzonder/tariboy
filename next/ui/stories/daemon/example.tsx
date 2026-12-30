@@ -11,10 +11,13 @@ import { SettingsStart } from "../../workbench/daemon/daemon";
 import { settingsFor } from "../../workbench/daemon/state";
 import type {
   DaemonSettingsResult,
+  DaemonConfigureModuleParams,
+  DaemonModuleSettingsResult,
   DaemonConfigureParams,
 } from "@tariboy/core-client";
 import { RpcError, type RpcClient } from "@tariboy/client";
 export type Scenario = {
+  modules?: boolean;
   issue?: "permission" | "timeout" | "logs" | "save" | "invalid";
   logs?: boolean;
   query?: string;
@@ -51,9 +54,12 @@ function snapshot(id: string, daemon?: Scenario): DaemonSettingsResult {
         : "127.0.0.1:33002",
     admin_listen: secure ? "127.0.0.1:8444" : "",
   };
-  const next = daemon?.pending
-    ? { ...running, "logging.level": "debug" }
-    : running;
+  const next =
+    daemon?.modules && id === "A"
+      ? { ...running, "tracing.enabled": "true" }
+      : daemon?.pending
+        ? { ...running, "logging.level": "debug" }
+        : running;
   return {
     running,
     next,
@@ -119,7 +125,10 @@ function Preview({ screen, daemon }: { screen: string; daemon?: Scenario }) {
     }
     nav.open(screen, {
       serverId: "A",
-      params: { id: "1", action: "settings" },
+      params:
+        screen === "core.moduleSettings"
+          ? { name: "library" }
+          : { id: "1", action: "settings" },
     });
   }, [screen, model, ready]);
   return (
@@ -136,6 +145,41 @@ function withSettings(
   daemon?: Scenario,
 ): RpcClient {
   const issue = id === "A" ? daemon?.issue : undefined;
+  const modules: NonNullable<DaemonModuleSettingsResult["modules"]> = [
+    {
+      name: "library",
+      enabled: true,
+      unavailable: false,
+      revision: "1",
+      fields: [
+        {
+          key: "sources.restrict_directory",
+          label: "Restrict directory sources",
+          hint: "New sources must be inside /home/studio/.tariboy-next/modules/library/data/sources",
+          type: "boolean",
+          value: "true",
+        },
+      ],
+    },
+    {
+      name: "ui",
+      enabled: true,
+      unavailable: false,
+      revision: "1",
+      fields: [
+        ["listen", "127.0.0.1:8080"],
+        ["default_server.name", "Local"],
+        ["default_server.url", ""],
+        ["default_server.mode", "local"],
+      ].map(([key, value]) => ({
+        key,
+        value,
+        type: "string",
+        label: "",
+        hint: "",
+      })),
+    },
+  ];
   let reads = 0;
   let logs = 0;
   const current = () =>
@@ -146,6 +190,18 @@ function withSettings(
     async call<T>(...args: Parameters<typeof client.call<T>>) {
       const [method, params] = args;
       switch (method) {
+        case "daemon.module-settings":
+          return { instance: id, modules: structuredClone(modules) } as T;
+        case "daemon.configure-module": {
+          const { name, changes } = params as DaemonConfigureModuleParams;
+          const item = modules.find((m) => m.name === name)!;
+          for (const field of item.fields ?? [])
+            field.value = changes[field.key] ?? field.value;
+          item.revision += "+";
+          return { instance: id, modules: [structuredClone(item)] } as T;
+        }
+        case "core.module.restart":
+          return {} as T;
         case "daemon.settings":
           if (issue === "permission") throw new RpcError(-32003, "private");
           if (issue === "timeout" && !reads++)
@@ -216,11 +272,13 @@ export function Example({
     const model = createWorkspaces({
       ...source,
       servers: source.servers.map((server) =>
-        daemon?.issue && server.id === "A"
-          ? { ...server, name: "Local" }
-          : server,
+        daemon?.modules
+          ? { ...server, name: server.id === "A" ? "Local" : "Remote" }
+          : daemon?.issue && server.id === "A"
+            ? { ...server, name: "Local" }
+            : server,
       ),
-      apis: () => ({ core: "1.12.0" }),
+      apis: () => ({ core: daemon?.modules ? "1.18.0" : "1.12.0" }),
       client: (id): RpcClient =>
         withSettings(source.client(id), id, model, daemon),
     });

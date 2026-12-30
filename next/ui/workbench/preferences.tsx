@@ -45,6 +45,13 @@ export const core = defineModule({
       path: "settings/connection",
       component: WorkspacePage,
     });
+    ctx.screens.register({
+      id: "moduleSettings",
+      title: "Module settings",
+      scope: "server",
+      path: "settings/modules/:name",
+      component: () => null,
+    });
     for (const [id, title] of [
       ["configuration", "Configuration"],
       ["daemon", "Daemon"],
