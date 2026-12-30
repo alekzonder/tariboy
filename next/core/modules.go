@@ -21,6 +21,12 @@ import (
 )
 
 type ModuleInfo = module.Info
+type ModuleSettings = module.Settings
+
+// ModuleSettings reads public fields, applying a revision-checked patch when changes is non-nil.
+func (r *Runtime) ModuleSettings(ctx context.Context, name, revision string, changes map[string]string) (ModuleSettings, error) {
+	return r.host.Settings(ctx, name, revision, changes)
+}
 
 // Modules exposes operator actions without the private provider channels.
 type Modules interface {

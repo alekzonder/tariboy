@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.17.0"
+    "version": "1.18.0"
   },
   "x-tariboy-apis": {
-    "core": "1.17.0"
+    "core": "1.18.0"
   },
   "methods": [
     {
@@ -3959,6 +3959,68 @@
       ]
     },
     {
+      "name": "daemon.configure-module",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "changes",
+          "required": true,
+          "schema": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "instance",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "revision",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/daemon.configure-module.moduleSettingsResult"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
       "name": "daemon.discover",
       "paramStructure": "by-name",
       "params": [],
@@ -4033,6 +4095,36 @@
             "array",
             "null"
           ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.module-settings",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/daemon.module-settings.moduleSettingsResult"
         }
       },
       "errors": [
@@ -6920,6 +7012,90 @@
         ],
         "type": "object"
       },
+      "daemon.configure-module.Setting": {
+        "additionalProperties": false,
+        "properties": {
+          "hint": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "type",
+          "value",
+          "label",
+          "hint"
+        ],
+        "type": "object"
+      },
+      "daemon.configure-module.Settings": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/daemon.configure-module.Setting"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "unavailable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "enabled",
+          "revision",
+          "fields",
+          "unavailable"
+        ],
+        "type": "object"
+      },
+      "daemon.configure-module.moduleSettingsResult": {
+        "additionalProperties": false,
+        "properties": {
+          "instance": {
+            "type": "string"
+          },
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/daemon.configure-module.Settings"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "instance",
+          "modules"
+        ],
+        "type": "object"
+      },
       "daemon.configure.Build": {
         "additionalProperties": false,
         "properties": {
@@ -7315,6 +7491,90 @@
           "level",
           "component",
           "message"
+        ],
+        "type": "object"
+      },
+      "daemon.module-settings.Setting": {
+        "additionalProperties": false,
+        "properties": {
+          "hint": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "type",
+          "value",
+          "label",
+          "hint"
+        ],
+        "type": "object"
+      },
+      "daemon.module-settings.Settings": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/daemon.module-settings.Setting"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "unavailable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "enabled",
+          "revision",
+          "fields",
+          "unavailable"
+        ],
+        "type": "object"
+      },
+      "daemon.module-settings.moduleSettingsResult": {
+        "additionalProperties": false,
+        "properties": {
+          "instance": {
+            "type": "string"
+          },
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/daemon.module-settings.Settings"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "instance",
+          "modules"
         ],
         "type": "object"
       },

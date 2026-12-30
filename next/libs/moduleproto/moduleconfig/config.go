@@ -1,10 +1,11 @@
 // Package moduleconfig shares validated, private module settings between a
-// provider and the offline operator CLI.
+// provider, the daemon and the offline operator CLI.
 package moduleconfig
 
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -62,8 +63,9 @@ func Load[T any](defaults T) (T, error) {
 }
 
 type File struct {
-	data   *os.Root
-	schema field
+	data     *os.Root
+	schema   field
+	schemaID [sha256.Size]byte
 }
 
 // Open uses a verified schema from the installed package, even when disabled.
@@ -101,7 +103,7 @@ func openData(parent *os.Root, raw []byte) (*File, error) {
 		data.Close()
 		return nil, errors.New("expected a private module data directory owned by the operator")
 	}
-	return &File{data, schema}, nil
+	return &File{data, schema, sha256.Sum256(raw)}, nil
 }
 
 func (f *File) Close() error { return f.data.Close() }
@@ -169,11 +171,15 @@ func (f *File) values() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return f.schema.decode(raw)
+}
+
+func (f field) decode(raw []byte) (map[string]any, error) {
 	obj, err := parseYAML(raw)
 	if err != nil {
 		return nil, err
 	}
-	return f.schema.object("config", obj)
+	return f.object("config", obj)
 }
 
 // Get returns the effective configuration with secrets hidden.
@@ -239,16 +245,10 @@ func (f *File) lock() (*os.File, error) {
 
 // Set changes one non-secret scalar by its dotted path.
 func (f *File) Set(key, raw string) error {
-	lock, err := f.lock()
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	obj, err := f.values()
-	if err != nil {
-		return err
-	}
-	scope, schema := obj, f.schema
+	return f.update(nil, map[string]string{key: raw})
+}
+
+func (schema field) set(scope map[string]any, key, raw string) error {
 	parts := strings.Split(key, ".")
 	for i, k := range parts {
 		if !propertyName.MatchString(k) {
@@ -267,7 +267,7 @@ func (f *File) Set(key, raw string) error {
 				return err
 			}
 			scope[k] = value
-			return f.save(obj)
+			return nil
 		}
 		scope, _ = scope[k].(map[string]any)
 		schema = child

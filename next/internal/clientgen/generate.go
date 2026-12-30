@@ -194,7 +194,7 @@ func rpcClient(d contract.Document, owner string) (client, error) {
 
 // Keep the baseline for callers that don't use newer options.
 func (c *client) minimumVersion(op *operation, fields object, version string) {
-	if c.owner != "core" || !slices.Contains([]string{"1.9.0", "1.10.0", "1.11.0", "1.12.0", "1.13.0", "1.14.0", "1.15.0", "1.16.0", "1.17.0"}, version) {
+	if c.owner != "core" || !slices.Contains([]string{"1.9.0", "1.10.0", "1.11.0", "1.12.0", "1.13.0", "1.14.0", "1.15.0", "1.16.0", "1.17.0", "1.18.0"}, version) {
 		return
 	}
 	c.version = "1.8.0"
@@ -219,6 +219,8 @@ func (c *client) minimumVersion(op *operation, fields object, version string) {
 	case "core.image.pull":
 		require("1.13.0", "replace_digest")
 
+	case "daemon.module-settings", "daemon.configure-module":
+		op.since = "1.18.0"
 	case "daemon.settings", "daemon.configure", "daemon.reload", "daemon.restart", "daemon.logs":
 		op.since = "1.12.0"
 	case "core.thread.archive", "core.thread.restore":

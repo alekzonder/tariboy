@@ -146,7 +146,7 @@ func run(parent context.Context, c config.Config, control *transport.Settings) (
 	if err != nil {
 		return err
 	}
-	control.Log, control.Identity = log, id
+	control.Log, control.Identity, control.Runtime = log, id, r
 	d := instance{settings: control, runtime: r, proxy: proxy, logger: host, identity: id}
 	return d.serve(parent, c)
 }

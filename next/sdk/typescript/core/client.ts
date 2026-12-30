@@ -53,6 +53,9 @@ export type SchemaCoreTranscriptOwner = { "agent"?: string; "iteration"?: string
 export type SchemaCoreTranscriptPage = { "calls": Array<SchemaCoreTranscriptCall> | null; "more": boolean; "next": bigint; "warning"?: string }
 export type SchemaCoreTranscriptUsage = { "cache_read_tokens"?: bigint; "cache_write_tokens"?: bigint; "cost_usd": number; "input_tokens": bigint; "output_tokens": bigint; "requests": bigint; "unpriced_requests"?: bigint }
 export type SchemaDaemonChangedError = { "code": number; "data"?: unknown; "message": string }
+export type SchemaDaemonConfigureModuleSetting = { "hint": string; "key": string; "label": string; "type": string; "value": string }
+export type SchemaDaemonConfigureModuleSettings = { "enabled": boolean; "fields": Array<SchemaDaemonConfigureModuleSetting> | null; "name": string; "revision": string; "unavailable": boolean }
+export type SchemaDaemonConfigureModuleModuleSettingsResult = { "instance": string; "modules": Array<SchemaDaemonConfigureModuleSettings> | null }
 export type SchemaDaemonConfigureBuild = { "channel": string; "commit_time": string; "dirty": boolean; "revision": string }
 export type SchemaDaemonConfigureSettingsResult = { "build"?: SchemaDaemonConfigureBuild; "file": Record<string, string> | null; "instance": string; "next": Record<string, string> | null; "path": string; "pid": number; "revision": string; "running": Record<string, string> | null; "version": string }
 export type SchemaDaemonDiscoverCatalog = { "commands": Array<SchemaDaemonDiscoverOperatorCommand> | null; "methods": Array<SchemaDaemonDiscoverMethod> | null }
@@ -66,6 +69,9 @@ export type SchemaDaemonDiscoverStream = { "eventSchema": unknown; "mode": strin
 export type SchemaDaemonDiscoverWatch = { "events": Array<string> | null }
 export type SchemaDaemonIdentityOperatorIdentity = { "installation_id": string; "principal_id": string }
 export type SchemaDaemonLogsLogEntry = { "component": string; "level": string; "message": string; "operation_id"?: bigint; "request_id"?: string; "time": string }
+export type SchemaDaemonModuleSettingsSetting = { "hint": string; "key": string; "label": string; "type": string; "value": string }
+export type SchemaDaemonModuleSettingsSettings = { "enabled": boolean; "fields": Array<SchemaDaemonModuleSettingsSetting> | null; "name": string; "revision": string; "unavailable": boolean }
+export type SchemaDaemonModuleSettingsModuleSettingsResult = { "instance": string; "modules": Array<SchemaDaemonModuleSettingsSettings> | null }
 export type SchemaDaemonOperationCleanupResult = { "bytes": bigint; "history": number; "logs": number; "over_limit": boolean }
 export type SchemaDaemonOperationEvent = { "code"?: string; "component"?: string; "current"?: bigint; "duration"?: bigint; "level": string; "message": string; "operation_id": bigint; "request_id"?: string; "seq": bigint; "stage"?: string; "time": string; "total"?: bigint }
 export type SchemaDaemonOperationOperation = { "created": string; "diagnostic"?: unknown; "executor": string; "finished"?: string; "id": bigint; "initiator": string; "kind": string; "log_issue"?: string; "request_id"?: string; "result"?: unknown; "seq": bigint; "stage"?: string; "started"?: string; "status": string; "title": string }
@@ -228,12 +234,16 @@ export type CoreTranscriptResult = SchemaCoreTranscriptPage
 export type DaemonChangedParams = { "error"?: SchemaDaemonChangedError; "id": string; "result": unknown }
 export type DaemonConfigureParams = { "changes": Record<string, string>; "instance": string; "revision": string }
 export type DaemonConfigureResult = SchemaDaemonConfigureSettingsResult
+export type DaemonConfigureModuleParams = { "changes": Record<string, string>; "instance": string; "name": string; "revision": string }
+export type DaemonConfigureModuleResult = SchemaDaemonConfigureModuleModuleSettingsResult
 export type DaemonDiscoverParams = Record<string, never>
 export type DaemonDiscoverResult = SchemaDaemonDiscoverCatalog
 export type DaemonIdentityParams = Record<string, never>
 export type DaemonIdentityResult = SchemaDaemonIdentityOperatorIdentity
 export type DaemonLogsParams = Record<string, never>
 export type DaemonLogsResult = Array<SchemaDaemonLogsLogEntry> | null
+export type DaemonModuleSettingsParams = Record<string, never>
+export type DaemonModuleSettingsResult = SchemaDaemonModuleSettingsModuleSettingsResult
 export type DaemonOperationCancelParams = { "id": bigint }
 export type DaemonOperationCancelResult = Record<string, never>
 export type DaemonOperationCleanupParams = { "dry_run"?: boolean; "older_than"?: string }
@@ -684,6 +694,25 @@ const components = {
     }
   },
   "daemon.changed.Error": true,
+  "daemon.configure-module.Setting": true,
+  "daemon.configure-module.Settings": {
+    "properties": {
+      "fields": {
+        "items": {
+          "$ref": "#/components/schemas/daemon.configure-module.Setting"
+        }
+      }
+    }
+  },
+  "daemon.configure-module.moduleSettingsResult": {
+    "properties": {
+      "modules": {
+        "items": {
+          "$ref": "#/components/schemas/daemon.configure-module.Settings"
+        }
+      }
+    }
+  },
   "daemon.configure.Build": true,
   "daemon.configure.settingsResult": {
     "properties": {
@@ -753,6 +782,25 @@ const components = {
     "properties": {
       "operation_id": {
         "format": "int64"
+      }
+    }
+  },
+  "daemon.module-settings.Setting": true,
+  "daemon.module-settings.Settings": {
+    "properties": {
+      "fields": {
+        "items": {
+          "$ref": "#/components/schemas/daemon.module-settings.Setting"
+        }
+      }
+    }
+  },
+  "daemon.module-settings.moduleSettingsResult": {
+    "properties": {
+      "modules": {
+        "items": {
+          "$ref": "#/components/schemas/daemon.module-settings.Settings"
+        }
       }
     }
   },
@@ -999,9 +1047,11 @@ export function createCoreClient(c: RpcClient) {
         start: async (p: DaemonOperationStartParams, options?: CallOptions) => c.call<DaemonOperationStartResult>("daemon.operation.start", p, version, options, codec<DaemonOperationStartResult>({"$ref":"#/components/schemas/daemon.operation.operationID"}, components)),
       },
       configure: async (p: DaemonConfigureParams, options?: CallOptions) => c.call<DaemonConfigureResult>("daemon.configure", p, "1.12.0", options, codec<DaemonConfigureResult>({"$ref":"#/components/schemas/daemon.configure.settingsResult"}, components)),
+      configureModule: async (p: DaemonConfigureModuleParams, options?: CallOptions) => c.call<DaemonConfigureModuleResult>("daemon.configure-module", p, "1.18.0", options, codec<DaemonConfigureModuleResult>({"$ref":"#/components/schemas/daemon.configure-module.moduleSettingsResult"}, components)),
       discover: async (p: DaemonDiscoverParams, options?: CallOptions) => c.call<DaemonDiscoverResult>("daemon.discover", p, version, options, codec<DaemonDiscoverResult>({"$ref":"#/components/schemas/daemon.discover.Catalog"}, components)),
       identity: async (p: DaemonIdentityParams, options?: CallOptions) => c.call<DaemonIdentityResult>("daemon.identity", p, version, options, codec<DaemonIdentityResult>({"$ref":"#/components/schemas/daemon.identity.OperatorIdentity"}, components)),
       logs: async (p: DaemonLogsParams, options?: CallOptions) => c.call<DaemonLogsResult>("daemon.logs", p, "1.12.0", options, codec<DaemonLogsResult>({"items":{"$ref":"#/components/schemas/daemon.logs.logEntry"}}, components)),
+      moduleSettings: async (p: DaemonModuleSettingsParams, options?: CallOptions) => c.call<DaemonModuleSettingsResult>("daemon.module-settings", p, "1.18.0", options, codec<DaemonModuleSettingsResult>({"$ref":"#/components/schemas/daemon.module-settings.moduleSettingsResult"}, components)),
       reindex: async (p: DaemonReindexParams, options?: CallOptions) => c.call<DaemonReindexResult>("daemon.reindex", p, version, options),
       reload: async (p: DaemonReloadParams, options?: CallOptions) => c.call<DaemonReloadResult>("daemon.reload", p, "1.12.0", options, codec<DaemonReloadResult>({"$ref":"#/components/schemas/daemon.reload.settingsResult"}, components)),
       restart: async (p: DaemonRestartParams, options?: CallOptions) => c.call<DaemonRestartResult>("daemon.restart", p, "1.12.0", options),

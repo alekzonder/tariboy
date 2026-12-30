@@ -513,6 +513,24 @@ type SchemaDaemonChangedError struct {
 	Data    *json.RawMessage `json:"data,omitempty"`
 	Message string           `json:"message"`
 }
+type SchemaDaemonConfigureModuleSetting struct {
+	Hint  string `json:"hint"`
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+type SchemaDaemonConfigureModuleSettings struct {
+	Enabled     bool                                 `json:"enabled"`
+	Fields      []SchemaDaemonConfigureModuleSetting `json:"fields"`
+	Name        string                               `json:"name"`
+	Revision    string                               `json:"revision"`
+	Unavailable bool                                 `json:"unavailable"`
+}
+type SchemaDaemonConfigureModuleModuleSettingsResult struct {
+	Instance string                                `json:"instance"`
+	Modules  []SchemaDaemonConfigureModuleSettings `json:"modules"`
+}
 type SchemaDaemonConfigureBuild struct {
 	Channel    string `json:"channel"`
 	CommitTime string `json:"commit_time"`
@@ -604,6 +622,24 @@ type SchemaDaemonLogsLogEntry struct {
 	OperationId *int64  `json:"operation_id,omitempty"`
 	RequestId   *string `json:"request_id,omitempty"`
 	Time        string  `json:"time"`
+}
+type SchemaDaemonModuleSettingsSetting struct {
+	Hint  string `json:"hint"`
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+type SchemaDaemonModuleSettingsSettings struct {
+	Enabled     bool                                `json:"enabled"`
+	Fields      []SchemaDaemonModuleSettingsSetting `json:"fields"`
+	Name        string                              `json:"name"`
+	Revision    string                              `json:"revision"`
+	Unavailable bool                                `json:"unavailable"`
+}
+type SchemaDaemonModuleSettingsModuleSettingsResult struct {
+	Instance string                               `json:"instance"`
+	Modules  []SchemaDaemonModuleSettingsSettings `json:"modules"`
 }
 type SchemaDaemonOperationCleanupResult struct {
 	Bytes     int64 `json:"bytes"`
@@ -1129,12 +1165,21 @@ type DaemonConfigureParams struct {
 	Revision string            `json:"revision"`
 }
 type DaemonConfigureResult SchemaDaemonConfigureSettingsResult
+type DaemonConfigureModuleParams struct {
+	Changes  map[string]string `json:"changes"`
+	Instance string            `json:"instance"`
+	Name     string            `json:"name"`
+	Revision string            `json:"revision"`
+}
+type DaemonConfigureModuleResult SchemaDaemonConfigureModuleModuleSettingsResult
 type DaemonDiscoverParams struct{}
 type DaemonDiscoverResult SchemaDaemonDiscoverCatalog
 type DaemonIdentityParams struct{}
 type DaemonIdentityResult SchemaDaemonIdentityOperatorIdentity
 type DaemonLogsParams struct{}
 type DaemonLogsResult []SchemaDaemonLogsLogEntry
+type DaemonModuleSettingsParams struct{}
+type DaemonModuleSettingsResult SchemaDaemonModuleSettingsModuleSettingsResult
 type DaemonOperationCancelParams struct {
 	Id int64 `json:"id"`
 }
@@ -1778,6 +1823,11 @@ func (v DaemonClient) Configure(ctx context.Context, p DaemonConfigureParams) (D
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.12.0"), "daemon.configure", p, &out)
 	return out, err
 }
+func (v DaemonClient) ConfigureModule(ctx context.Context, p DaemonConfigureModuleParams) (DaemonConfigureModuleResult, error) {
+	var out DaemonConfigureModuleResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.18.0"), "daemon.configure-module", p, &out)
+	return out, err
+}
 func (v DaemonClient) Discover(ctx context.Context, p DaemonDiscoverParams) (DaemonDiscoverResult, error) {
 	var out DaemonDiscoverResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "daemon.discover", p, &out)
@@ -1791,6 +1841,11 @@ func (v DaemonClient) Identity(ctx context.Context, p DaemonIdentityParams) (Dae
 func (v DaemonClient) Logs(ctx context.Context, p DaemonLogsParams) (DaemonLogsResult, error) {
 	var out DaemonLogsResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.12.0"), "daemon.logs", p, &out)
+	return out, err
+}
+func (v DaemonClient) ModuleSettings(ctx context.Context, p DaemonModuleSettingsParams) (DaemonModuleSettingsResult, error) {
+	var out DaemonModuleSettingsResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.18.0"), "daemon.module-settings", p, &out)
 	return out, err
 }
 func (v DaemonClient) Reindex(ctx context.Context, p DaemonReindexParams) (DaemonReindexResult, error) {
