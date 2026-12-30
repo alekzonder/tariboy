@@ -1,14 +1,14 @@
 {
-  "phase": "implementation_reviewed",
-  "selectedConcept": "B",
+  "reviewScope": "Settings · server and module configuration",
+  "phase": "implementation",
+  "selectedConcept": "Existing Settings with server modules",
   "conceptApproved": true,
   "designApproved": true,
   "productionDevelopmentAllowed": true,
-  "designVersion": "0.2.0",
-  "approvedVersion": "0.2.0",
+  "designVersion": "0.1.1",
+  "approvedVersion": "0.1.1",
   "visualReviewCompleted": true,
   "qaCompleted": true,
-  "reviewScope": "Inspector · production components",
-  "baseRevision": "323059e4",
-  "conceptVersion": "0.1.0"
+  "baseRevision": "b3bc092e",
+  "previousScope": "docs/design/settings/previous-inspector.json"
 }
