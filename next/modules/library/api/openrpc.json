@@ -1098,6 +1098,9 @@
       "library.catalog.LibraryPage": {
         "additionalProperties": false,
         "properties": {
+          "allow_external_directories": {
+            "type": "boolean"
+          },
           "entries": {
             "items": {
               "$ref": "#/components/schemas/library.catalog.LibraryEntry"

@@ -161,3 +161,44 @@ func TestLibrarySourceImageFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestLibraryExternalDirectory(t *testing.T) {
+	c := New(t.TempDir(), nil)
+	dir := t.TempDir()
+	ctx := t.Context()
+	in := SourceInput{Kind: "dir", Name: "team", Address: dir, Writable: true}
+	if _, err := c.AddSource(ctx, in); err == nil {
+		t.Fatal("external directory accepted by default")
+	}
+	c.AllowExternalDirectories = true
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, addr := range []string{"relative", dir + "/../" + filepath.Base(dir), dir + "/missing", dir + "/.git", link} {
+		if _, err := c.AddSource(ctx, SourceInput{Kind: "dir", Name: "bad", Address: addr}); err == nil {
+			t.Fatalf("unsafe directory %s", addr)
+		}
+	}
+	src, err := c.AddSource(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Re-enabling the default does not revoke a registered source.
+	c = New(string(c.base), nil)
+	if _, err := c.AddSource(ctx, SourceInput{Kind: "dir", Name: "another", Address: t.TempDir()}); err == nil {
+		t.Fatal("restriction not restored")
+	}
+	if _, err := c.Save(ctx, ResourceDraft{SourceID: src.ID, Kind: "image-source", Name: "demo", Files: []ResourceFile{{Path: "Tariboyfile.yaml", Content: "schema_version: 4\n"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.RemoveSource(ctx, SourceID{SourceID: src.ID, Confirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatal("removed external directory", err)
+	}
+}

@@ -67,19 +67,21 @@ type LibraryIssue struct {
 }
 
 type LibraryPage struct {
-	Entries []LibraryEntry  `json:"entries"`
-	Sources []LibrarySource `json:"sources"`
-	Next    string          `json:"next,omitempty"`
-	Issues  []LibraryIssue  `json:"issues"`
+	AllowExternalDirectories bool            `json:"allow_external_directories,omitempty"`
+	Entries                  []LibraryEntry  `json:"entries"`
+	Sources                  []LibrarySource `json:"sources"`
+	Next                     string          `json:"next,omitempty"`
+	Issues                   []LibraryIssue  `json:"issues"`
 }
 
 type Catalog struct {
-	Registry    stores.Registry
-	PromptEntry func(id, root, name string) (LibraryEntry, error)
-	LocalImages func(context.Context) ([]imgstore.Entry, error)
-	Inventory   func(context.Context, InventoryQuery) (Inventory, error)
-	base        paths.Home
-	env         []string
+	AllowExternalDirectories bool
+	Registry                 stores.Registry
+	PromptEntry              func(id, root, name string) (LibraryEntry, error)
+	LocalImages              func(context.Context) ([]imgstore.Entry, error)
+	Inventory                func(context.Context, InventoryQuery) (Inventory, error)
+	base                     paths.Home
+	env                      []string
 	// Resolve an earlier selection independently of the destination thread's cwd.
 	dirs sync.Map
 }
@@ -450,7 +452,7 @@ func (c *Catalog) images(ctx context.Context, s source, add func(LibraryEntry) b
 }
 
 func (c *Catalog) List(ctx context.Context, q LibraryQuery) (LibraryPage, error) {
-	page := LibraryPage{Entries: []LibraryEntry{}, Sources: []LibrarySource{}, Issues: []LibraryIssue{}}
+	page := LibraryPage{AllowExternalDirectories: c.AllowExternalDirectories, Entries: []LibraryEntry{}, Sources: []LibrarySource{}, Issues: []LibraryIssue{}}
 	if q.CWD != "" && !filepath.IsAbs(q.CWD) {
 		return page, errors.New("absolute working directory required")
 	}

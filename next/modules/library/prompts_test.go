@@ -140,3 +140,59 @@ func TestPromptFileLinkAndEmptyEdit(t *testing.T) {
 		t.Fatal("followed file link")
 	}
 }
+
+func TestExternalPromptPolicy(t *testing.T) {
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	t.Setenv("TARIBOY_MODULE_DATA_DIR", data)
+	schema := "assets/config/schema.json"
+	config := filepath.Join(root, "package", schema)
+	if err := os.MkdirAll(filepath.Dir(config), 0700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer(data)
+	if err := s.loadConfig(); err != nil || s.AllowExternalDirectories {
+		t.Fatal("default restriction", err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "config.yaml"), []byte("sources:\n  restrict_directory: false\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.loadConfig(); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "prompts"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "prompts", "example.md"), []byte("---\nname: example\n---\nHello\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	src, err := s.AddSource(t.Context(), library.SourceInput{Kind: "dir", Name: "external", Address: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.List(t.Context(), library.LibraryQuery{SourceID: src.ID, Kind: "prompt"})
+	if err != nil || !page.AllowExternalDirectories || len(page.Entries) != 1 {
+		t.Fatal(page, err)
+	}
+	ref := promptRef{page.Entries[0].Ref}
+	if _, err := s.showPrompt(t.Context(), ref); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir, dir+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir+"-old", dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.showPrompt(t.Context(), ref); err == nil {
+		t.Fatal("followed replaced source")
+	}
+}

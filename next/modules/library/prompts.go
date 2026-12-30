@@ -59,11 +59,16 @@ func decodePrompt(id, name string, raw []byte) (promptDetail, error) {
 
 // Open one directory at a time and pin the same inode across validation and use.
 func (s *server) promptDir(root string, create bool) (*os.Root, error) {
-	rel, err := filepath.Rel(s.root, filepath.Join(root, "prompts"))
+	base := s.root
+	// Read registered external sources one component at a time, never create there.
+	if !create {
+		base = "/"
+	}
+	rel, err := filepath.Rel(base, filepath.Join(root, "prompts"))
 	if err != nil || !filepath.IsLocal(rel) {
 		return nil, errPromptChanged
 	}
-	parent, err := os.OpenRoot(s.root)
+	parent, err := os.OpenRoot(base)
 	if err != nil {
 		return nil, err
 	}

@@ -83,6 +83,7 @@ export const libraryList = {
           issues.set(issue.source_id, issue);
         if (!page.next)
           return {
+            allowExternalDirectories: page.allow_external_directories,
             sources: page.sources ?? [],
             entries,
             issues: [...issues.values()],

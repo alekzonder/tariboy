@@ -16,7 +16,7 @@ missing() {
     if tariboy --json library list 2>"$tmp/error"; then exit 1; fi
     grep -q usage_error "$tmp/error" || { cat "$tmp/error"; exit 1; }
 }
-tariboy daemon start
+TARIBOY_SETTINGS_OPERATORS=local tariboy daemon start
 trap cleanup EXIT
 missing
 dir="$tmp/bin/modules/library"
@@ -50,6 +50,37 @@ ref=$(tariboy --json library save --source-id my --kind image-source --name demo
 tariboy --json library image build --ref "$ref" --name demo --tag trial
 tariboy --json image inspect demo:trial
 tariboy --json library list --kind image --query trial | python3 -c 'import json,sys; assert [e["name"] for e in json.load(sys.stdin)["entries"]] == ["demo:trial"]'
+mkdir "$tmp/external"
+external() {
+    tariboy --json library source add --name external --kind dir --address "$tmp/external"
+}
+if external 2>"$tmp/error"; then exit 1; fi
+grep -q "choose an existing directory" "$tmp/error"
+python3 - "$TARIBOY_RUNTIME_DIR"/*/rpc.sock <<'PYTHON'
+import http.client, json, socket, sys
+
+def rpc(method, **params):
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(10)
+        sock.connect(sys.argv[1])
+        client = http.client.HTTPConnection("local")
+        client.sock = sock
+        request = dict(jsonrpc="2.0", method=method, id=1, params=params)
+        client.request("POST", "/rpc", json.dumps(request), {"Content-Type": "application/json"})
+        return json.load(client.getresponse())["result"]
+
+snapshot = rpc("daemon.module-settings")
+module, = snapshot["modules"]
+assert module["name"] == "library"
+field, = module["fields"]
+assert field["key"] == "sources.restrict_directory" and field["value"] == "true"
+updated = rpc("daemon.configure-module", instance=snapshot["instance"], name="library",
+              revision=module["revision"], changes={field["key"]: "false"})
+assert updated["modules"][0]["fields"][0]["value"] == "false"
+PYTHON
+if external 2>"$tmp/error"; then exit 1; fi
+tariboy module restart library
+external
 tariboy --json module disable library
 tariboy --json image inspect demo:trial
 missing
