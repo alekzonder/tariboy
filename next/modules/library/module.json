@@ -4,8 +4,10 @@
   "protocol": 1,
   "binary": "tariboy-module-library",
   "assets": {
-    "ui": "assets/ui"
+    "ui": "assets/ui",
+    "config": "assets/config"
   },
+  "private_assets": ["config"],
   "caller_context": true,
   "apis": {
     "required": {
@@ -414,7 +416,7 @@
         "description": "Register a server directory, archive, Git checkout or Registry image.",
         "model": "request",
         "examples": [
-          "tariboy library source add --kind dir --name team --address /data/sources/team"
+          "tariboy library source add --kind dir --name team --address /srv/tariboy/modules/library/data/sources/team"
         ],
         "related": [
           "library.list"

@@ -1,14 +1,8 @@
+import { SettingRow } from "./row";
 import { serverName } from "@tariboy/ui-sdk";
 import { useWorkbench } from "../../runtime/provider";
 import { useContext, createContext, useEffect, useRef } from "react";
-import {
-  Button,
-  IconButton,
-  Panel,
-  Select,
-  TextInput,
-  ValidationMessage,
-} from "@tariboy/design-system";
+import { Button, IconButton, Panel } from "@tariboy/design-system";
 import {
   Check,
   ArrowUpRight,
@@ -354,75 +348,38 @@ function Editor({
                 )}
                 {fields
                   .filter((f) => results || !f.mode || f.mode === draft.mode)
-                  .map(({ key, label, hint, options, checkbox, mode }) => {
-                    const id = serverId + "-" + key;
+                  .map((field) => {
+                    const { key, mode } = field;
                     const canEdit = !locked && (!mode || mode === draft.mode);
-                    const props = {
-                      id,
-                      value: draft[key],
-                      disabled: !canEdit || !!busy,
-                      "aria-describedby":
-                        id + "-hint" + (errors[key] ? " " + id + "-error" : ""),
-                      "aria-invalid": !!errors[key],
-                      onChange: (e: { target: { value: string } }) =>
-                        change(key, e.target.value),
-                    };
                     return (
-                      <div className="daemon-row" key={key} tabIndex={-1}>
-                        <div>
-                          <label htmlFor={id}>{label}</label>
-                          {results && (
-                            <IconButton
-                              icon={ArrowUpRight}
-                              label={"Show " + label + " in " + name}
-                              onClick={() =>
+                      <SettingRow
+                        key={key}
+                        field={field}
+                        id={serverId + "-" + key}
+                        name={name}
+                        value={draft[key]}
+                        change={change}
+                        locked={!canEdit}
+                        disabled={!canEdit || !!busy}
+                        error={errors[key]}
+                        running={running[key]}
+                        next={
+                          snapshot.file?.[key] !== undefined &&
+                          next[key] !== saved[key]
+                            ? next[key]
+                            : undefined
+                        }
+                        jump={
+                          results
+                            ? () =>
                                 jump(
                                   name,
                                   !canEdit && mode ? "mode" : key,
                                   serverId,
                                 )
-                              }
-                            />
-                          )}
-                          <p id={id + "-hint"}>
-                            {!canEdit && mode
-                              ? "Requires " + mode + " access. "
-                              : null}
-                            {hint || key}
-                          </p>
-                          {results && hint && <code>{key}</code>}
-                        </div>
-                        <div>
-                          {options ? (
-                            <Select {...props} options={options} />
-                          ) : checkbox ? (
-                            <input
-                              type="checkbox"
-                              id={id}
-                              aria-describedby={id + "-hint"}
-                              disabled={props.disabled}
-                              checked={draft[key] === "true"}
-                              onChange={(e) =>
-                                change(key, String(e.target.checked))
-                              }
-                            />
-                          ) : (
-                            <TextInput {...props} placeholder="Not set" />
-                          )}
-                          {errors[key] && (
-                            <ValidationMessage id={id + "-error"}>
-                              {errors[key]}
-                            </ValidationMessage>
-                          )}
-                          {draft[key] !== running[key] && (
-                            <p>In use: {running[key] || "Not set"}</p>
-                          )}
-                          {snapshot.file?.[key] !== undefined &&
-                            next[key] !== saved[key] && (
-                              <p>After restart: {next[key] || "Not set"}</p>
-                            )}
-                        </div>
-                      </div>
+                            : undefined
+                        }
+                      />
                     );
                   })}
               </section>

@@ -19,6 +19,7 @@ func (e *ValidationError) Error() string { return e.Field + ": " + e.Message }
 
 type field struct {
 	Type             string
+	Label, Hint      string
 	Properties       map[string]field
 	Default          any
 	Secret           bool

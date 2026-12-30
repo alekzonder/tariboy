@@ -180,12 +180,14 @@ export function SourceTools({
   );
 }
 export function SourceForm({
+  allowExternalDirectories,
   serverId,
   sources,
   done,
 }: {
   serverId: string;
   sources: Source[];
+  allowExternalDirectories?: boolean;
   done: (id: string) => void;
 }) {
   const add = useMutation(sourceAdd, { serverId });
@@ -263,7 +265,9 @@ export function SourceForm({
           onChange={(e) => url(e.target.value)}
           placeholder={
             {
-              dir: "/srv/tariboy/sources/team",
+              dir: allowExternalDirectories
+                ? "/srv/team"
+                : "/srv/tariboy/modules/library/data/sources/team",
               git: "https://github.com/team/store.git",
               url: "https://example.org/store.zip",
               registry: "ghcr.io/team/reviewer:1.0",
@@ -276,8 +280,10 @@ export function SourceForm({
       )}
       {kind === "dir" && (
         <p>
-          Enter an absolute path to an existing directory under
-          TARIBOY_BASE_DIR/modules/library/data/sources/ on the server.
+          Enter an absolute path to an existing directory on the server without
+          symlinks.
+          {!allowExternalDirectories &&
+            " It must be under TARIBOY_BASE_DIR/modules/library/data/sources/. To allow other folders, open Settings → Modules → Library on this server."}
         </p>
       )}
       {kind === "git" && (

@@ -9,6 +9,8 @@ import {
 } from "react";
 import {
   ArrowLeft,
+  BookOpen,
+  Puzzle,
   ChevronRight,
   Layers,
   ListChecks,
@@ -33,6 +35,8 @@ import { Link, serverName, useNavigation } from "@tariboy/ui-sdk";
 import { useWorkbench } from "../../runtime/provider";
 import { useLayout } from "../inspector";
 import { Daemon, SettingsStart } from "./daemon";
+import { useModuleSettings } from "./module-state";
+import { moduleMatches, moduleTitle, Modules } from "./modules";
 import { settingsFor } from "./state";
 import { filterSections, matches, sections } from "./config";
 
@@ -68,6 +72,8 @@ function useTargets() {
         label: g.name + " / " + serverName(servers, id),
         value: g.id + "/" + id,
         screen: serverId ? screen : "core.configuration",
+        params:
+          screen === "core.moduleSettings" ? route.context.params : undefined,
         workspaceId: g.id,
         serverId: id,
       })),
@@ -108,6 +114,8 @@ export function Preferences({
     new Map<string, { top: number; section?: string }>(),
   );
   const config = screen === "core.configuration";
+  const moduleName =
+    screen === "core.moduleSettings" ? route.context.params.name : undefined;
   const results = text ? filterSections(text) : [];
   const layout = useLayout(true);
   const controls = (
@@ -142,6 +150,14 @@ export function Preferences({
         ),
       ),
     }));
+  const sources = useModuleSettings(scope);
+  const local = serverId ? sources.get(serverId) : undefined;
+  const modules = local?.store.getState().snapshot?.modules;
+  const moduleResults = text
+    ? [...sources.values()].flatMap(
+        (source) => source.store.getState().snapshot?.modules ?? [],
+      )
+    : [];
   const stores = results.length
     ? scope.flatMap((s) => {
         const profile = model.connections.localProfile(s.id);
@@ -156,10 +172,14 @@ export function Preferences({
     () => stores.filter((store) => store.getState().snapshot).length,
     () => 0,
   );
-  const incomplete = results.length > 0 && available < scope.length;
+  const incomplete =
+    (results.length > 0 && available < scope.length) ||
+    moduleResults.some((m) => m.unavailable) ||
+    [...sources.values()].some((s) => !s.store.getState().snapshot);
   const count =
     available * results.reduce((n, s) => n + s.fields.length, 0) +
     scope.reduce((n, s) => n + s.pages.length, 0) +
+    moduleResults.reduce((n, m) => n + moduleMatches(m, text).length, 0) +
     controls.length +
     destinations.length;
   function clear() {
@@ -171,17 +191,21 @@ export function Preferences({
     reveal(undefined);
     nav.open("core.connection", { serverId, workspaceId });
   }
-  function jump(name: string, field?: string, id = serverId) {
+  function jump(name: string, field?: string, id = serverId, module = false) {
     if (!id) return;
     const workspace = group.serverIds.includes(id)
       ? group
       : groups.find((g) => g.serverIds.includes(id));
     clear();
     reveal({ name, field });
-    nav.open("core.configuration", {
+    nav.open(module ? "core.moduleSettings" : "core.configuration", {
+      params: module ? { name } : undefined,
       serverId: id,
       workspaceId: workspace?.id,
     });
+  }
+  function jumpModule(name: string, field?: string, id?: string) {
+    jump(name, field, id, true);
   }
   function track() {
     const el = reader.current;
@@ -214,6 +238,15 @@ export function Preferences({
     const el = reader.current!;
     if (text) {
       el.scrollTop = 0;
+      return;
+    }
+    if (target && moduleName) {
+      el.scrollTop = 0;
+      if (target.field)
+        document
+          .getElementById(serverId + "-" + moduleName + "-" + target.field)
+          ?.focus();
+      reveal(undefined);
       return;
     }
     if (target && config && !el.querySelector("[data-section]")) {
@@ -284,6 +317,29 @@ export function Preferences({
               {name}
             </ListItem>
           ))}
+          {!!modules?.length && (
+            <>
+              <h2>Modules</h2>
+              {modules.map(({ name }) => {
+                const Icon =
+                  name === "library"
+                    ? BookOpen
+                    : name === "ui"
+                      ? Monitor
+                      : Puzzle;
+                return (
+                  <ListItem
+                    key={name}
+                    active={!text && name === moduleName}
+                    onClick={() => jumpModule(name)}
+                  >
+                    <Icon aria-hidden />
+                    {moduleTitle(name)}
+                  </ListItem>
+                );
+              })}
+            </>
+          )}
           <h2>Management</h2>
           {management.map(([id, label, PageIcon]) => (
             <Link
@@ -466,10 +522,41 @@ export function Preferences({
                           global={all}
                         />
                       )}
+                      <Modules
+                        source={sources.get(s.id)}
+                        address={s.url}
+                        id={s.id}
+                        workspace={workspace.name}
+                        server={serverName(servers, s.id)}
+                        query={text}
+                        global={all}
+                        serverHeading={all && !results.length}
+                        jump={jumpModule}
+                        connected={
+                          model.connections.states.getState()[s.id]?.status ===
+                          "connected"
+                        }
+                      />
                     </div>
                   );
                 })}
               </div>
+            ) : serverId && moduleName ? (
+              <Modules
+                key={serverId}
+                source={local}
+                address={servers.find((s) => s.id === serverId)?.url}
+                id={serverId}
+                name={moduleName}
+                workspace={group.name}
+                server={serverName(servers, serverId)}
+                serverHeading
+                jump={jumpModule}
+                connected={
+                  model.connections.states.getState()[serverId]?.status ===
+                  "connected"
+                }
+              />
             ) : serverId &&
               ["core.configuration", "core.daemon", "core.logs"].includes(
                 screen,

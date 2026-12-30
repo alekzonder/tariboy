@@ -68,7 +68,7 @@ func register[P, R any](api *rpckit.Registry, method string, fn func(context.Con
 func publicMessage(err error) string {
 	switch err.Error() {
 	case "prompt unavailable or revision changed", "only local prompts can be changed", "invalid prompt or too large for RPC", "local prompt already exists", "source registry unavailable", "unknown Source", "unsupported source options", "invalid registry reference", "invalid Git address or branch", "invalid archive URL",
-		"choose an existing directory under TARIBOY_BASE_DIR/modules/library/data/sources with the requested access", "unknown source type", "cannot register Source", "directory unavailable", "confirm source removal",
+		"choose an existing directory under TARIBOY_BASE_DIR/modules/library/data/sources with the requested access", "choose an existing absolute directory without symlinks or Git metadata with the requested access", "unknown source type", "cannot register Source", "directory unavailable", "confirm source removal",
 		"cannot access My Library", "absolute working directory required", "resource contains unsafe paths", "resource details exceed response limit", "draft needs files",
 		"editing requires an expected revision", "new skills directory would hide existing resources", "edit only SKILL.md at a checkout root", "cannot record copy origin",
 		"invalid file", "invalid draft path", "invalid binary file", "select files and enter a public commit message", "cannot compare checkout",
@@ -79,6 +79,7 @@ func publicMessage(err error) string {
 		"select only reviewed changed files", "cannot commit, check HEAD, staged files and Git identity", "push refused, check access and remote history, local commit retained",
 		"pushed but could not save remote revision", "invalid or private role details", "invalid resource kind or name", "invalid, private or unwritable resource files",
 		"invalid resource metadata or missing MCP executable", "copy destination already exists", "destination changed or already exists",
+		"copy this external resource to My Library before attaching it", "copy this external image source to My Library before building it",
 		"resource unavailable or revision changed", "resource not selected", "image draft exceeds limits":
 		return err.Error()
 	}

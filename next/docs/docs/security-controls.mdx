@@ -66,8 +66,14 @@ Treat prompt text from other sources as untrusted. Read it before sending.
 Library lets you edit or delete only local copies, even for writable Git sources.
 
 Keep credentials out of source URLs, arguments and files. New directory
-registrations require existing absolute paths below `TARIBOY_BASE_DIR/modules/library/data/sources`,
-without links or Git metadata.
+registrations require existing absolute paths without links or Git metadata.
+By default Library confines new directories to
+`TARIBOY_BASE_DIR/modules/library/data/sources`. Setting
+`sources.restrict_directory` to `false` and restarting Library lets operators
+register other directories accessible to the server account. Writable sources
+can change files in those directories. Turning the restriction back on limits
+new registrations. Remove existing sources separately to revoke access.
+Removing a directory source leaves its files in place.
 Treat writable sources and their host account as trusted. Review every file
 before saving, committing, building or publishing. Private-data filters can
 omit legitimate files and cannot recognize every secret.
@@ -144,7 +150,11 @@ default. Set `TARIBOY_SETTINGS_OPERATORS` in the daemon's launch environment
 to a comma-separated list of exact `principal_id` values returned by
 `daemon.identity`. In secure mode grant only trusted user IDs. The grant
 includes every credential of each listed account. The admin and recovery
-listeners do not expose these methods.
+listeners do not expose these methods. This grant also permits
+`daemon.module-settings` and `daemon.configure-module` on installed modules,
+including disabled ones. The server verifies each package before using its
+schema. The browser receives non-secret fields only. Operators with write
+access can relax Library directory restrictions on this host.
 
 For a private, single-user local installation, start with
 `TARIBOY_SETTINGS_OPERATORS=local tariboy daemon start`. This authorizes

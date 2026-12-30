@@ -55,7 +55,7 @@ func (s *server) prepare(ctx context.Context, in selection) (library.ResourceRef
 	}
 	dir, err := filepath.Rel(s.root, tree.Dir)
 	if err != nil || !filepath.IsLocal(dir) {
-		return out, errors.New("resource outside module")
+		return out, errors.New("copy this external resource to My Library before attaching it")
 	}
 	method := "core.thread.prepare"
 	if in.Agent {
@@ -99,7 +99,7 @@ func (s *server) build(ctx context.Context, in buildInput) (buildResult, error) 
 	}
 	root, err := filepath.Rel(s.root, tree.StoreRoot)
 	if err != nil || !filepath.IsLocal(root) {
-		return buildResult{}, errors.New("invalid source root")
+		return buildResult{}, errors.New("copy this external image source to My Library before building it")
 	}
 	if err := moduleproto.Report(ctx, "build", 0, 1); err != nil {
 		return buildResult{}, err

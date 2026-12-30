@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "properties": {
+    "sources": {
+      "type": "object",
+      "properties": {
+        "restrict_directory": {
+          "type": "boolean",
+          "default": true,
+          "label": "Restrict directory sources",
+          "hint": "New sources must be inside $TARIBOY_BASE_DIR/modules/library/data/sources"
+        }
+      }
+    }
+  }
+}

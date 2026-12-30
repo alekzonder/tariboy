@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/api"
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
@@ -19,6 +20,7 @@ import (
 
 // Settings serializes configuration changes across all listeners of one instance.
 type Settings struct {
+	Runtime     *core.Runtime
 	mu          sync.Mutex
 	Config      config.Config
 	Args        []string
@@ -68,6 +70,8 @@ func (s *Settings) authorize(ctx context.Context) error {
 
 func (s *Settings) register(reg *rpckit.Registry) error {
 	return errors.Join(
+		api.RegisterOperator(reg, "daemon.module-settings", nil, s.moduleSettings),
+		api.RegisterOperator(reg, "daemon.configure-module", nil, s.configureModule),
 		api.RegisterOperator(reg, "daemon.settings", nil, func(ctx context.Context, _ struct{}) (settingsResult, error) {
 			return s.control(ctx, "read", settingsTarget{}, nil)
 		}),

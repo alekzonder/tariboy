@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
+	"github.com/alekzonder/tariboy/next/libs/moduleproto/moduleconfig"
 	"github.com/alekzonder/tariboy/next/libs/resourcekit/catalog"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -39,6 +40,20 @@ func newServer(root string) *server {
 	return s
 }
 
+func (s *server) loadConfig() error {
+	type config struct {
+		Sources struct {
+			RestrictDirectory bool `yaml:"restrict_directory"`
+		} `yaml:"sources"`
+	}
+	cfg, err := moduleconfig.Load(config{})
+	if err != nil {
+		return err
+	}
+	s.AllowExternalDirectories = !cfg.Sources.RestrictDirectory
+	return nil
+}
+
 func main() {
 	if err := serve(); err != nil {
 		log.Fatal(err)
@@ -57,6 +72,9 @@ func serve() error {
 	}
 	if !filepath.IsAbs(root) {
 		return errors.New("missing module data directory")
+	}
+	if err := s.loadConfig(); err != nil {
+		return err
 	}
 	if err := contract.Register(&reg); err != nil {
 		return err

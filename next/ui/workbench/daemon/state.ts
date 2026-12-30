@@ -10,7 +10,7 @@ type Action = "read" | "save" | "reload" | "restart";
 export type Issue =
   Action | "denied" | "conflict" | "unknown" | "connection" | "timeout";
 
-function failure(action: Action, error: unknown): Issue {
+export function failure(action: Action, error: unknown): Issue {
   if (error instanceof RpcError) {
     if (error.code === -32003) return "denied";
     if (error.code === -32001) return "conflict";

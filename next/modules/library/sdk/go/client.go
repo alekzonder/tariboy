@@ -28,10 +28,11 @@ type SchemaLibraryCatalogLibraryIssue struct {
 	SourceId string `json:"source_id"`
 }
 type SchemaLibraryCatalogLibraryPage struct {
-	Entries []SchemaLibraryCatalogLibraryEntry  `json:"entries"`
-	Issues  []SchemaLibraryCatalogLibraryIssue  `json:"issues"`
-	Next    *string                             `json:"next,omitempty"`
-	Sources []SchemaLibraryCatalogLibrarySource `json:"sources"`
+	AllowExternalDirectories *bool                               `json:"allow_external_directories,omitempty"`
+	Entries                  []SchemaLibraryCatalogLibraryEntry  `json:"entries"`
+	Issues                   []SchemaLibraryCatalogLibraryIssue  `json:"issues"`
+	Next                     *string                             `json:"next,omitempty"`
+	Sources                  []SchemaLibraryCatalogLibrarySource `json:"sources"`
 }
 type SchemaLibraryCatalogLibrarySource struct {
 	Branch   *string `json:"branch,omitempty"`

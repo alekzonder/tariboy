@@ -8,7 +8,7 @@ import {
   Workflow,
 } from "lucide-react";
 
-type Setting = {
+export type Setting = {
   key: string;
   label: string;
   initial: string;

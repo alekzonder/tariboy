@@ -67,6 +67,7 @@ type Props = {
   threadsError: Error | null;
   entries: Entry[];
   sources: Source[];
+  allowExternalDirectories?: boolean;
   issues: NonNullable<CatalogListResult["issues"]>;
 };
 const cwdPlaceholder = {
@@ -246,6 +247,7 @@ export function Catalog(props: Props) {
             />
           ) : form === "add" ? (
             <SourceForm
+              allowExternalDirectories={props.allowExternalDirectories}
               sources={sources}
               serverId={serverId}
               done={(id) => {

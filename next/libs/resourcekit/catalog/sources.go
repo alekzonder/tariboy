@@ -59,9 +59,8 @@ func realDir(dir string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// New directory registrations are confined to the server's sources directory.
-func (c *Catalog) directory(dir string, writable bool) bool {
-	rel, err := filepath.Rel(c.base.SourcesDir(), dir)
+func directory(base, dir string, writable bool) bool {
+	rel, err := filepath.Rel(base, dir)
 	if err != nil || !safePath(rel) || !realDir(dir) {
 		return false
 	}
@@ -82,7 +81,14 @@ func (c *Catalog) prepare(ctx context.Context, in SourceInput) (stores.Store, er
 	}
 	switch stores.Kind(in.Kind) {
 	case stores.KindDir:
-		if !c.directory(in.Address, in.Writable) {
+		base := c.base.SourcesDir()
+		if c.AllowExternalDirectories {
+			base = "/"
+		}
+		if !directory(base, in.Address, in.Writable) {
+			if c.AllowExternalDirectories {
+				return stores.Store{}, errors.New("choose an existing absolute directory without symlinks or Git metadata with the requested access")
+			}
 			return stores.Store{}, errors.New("choose an existing directory under TARIBOY_BASE_DIR/modules/library/data/sources with the requested access")
 		}
 		return stores.Store{Name: in.Name, Kind: stores.KindDir, Source: in.Address, Writable: in.Writable}, nil
@@ -199,7 +205,8 @@ func (c *Catalog) writable(ctx context.Context, id string) (source, error) {
 	if err != nil || !registered(*s).Writable {
 		return source{}, errors.New("read-only source")
 	}
-	if s.Kind == stores.KindDir && !c.directory(s.Source, true) {
+	// The restriction applies to new registrations. Existing grants survive changes.
+	if s.Kind == stores.KindDir && !directory("/", s.Source, true) {
 		return source{}, errors.New("directory is not writable")
 	}
 	if s.Kind == stores.KindGit {
