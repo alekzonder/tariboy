@@ -5,7 +5,7 @@ go 1.26.3
 require (
 	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261228150432-2e19d0164118
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261223083140-955438a066ec
-	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261229202525-2e0a0691c882
+	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261230103655-cde15aa75b4d
 	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261229202525-2e0a0691c882
 	github.com/google/go-containerregistry v0.22.1
 	github.com/google/uuid v1.6.0
@@ -42,9 +42,9 @@ require (
 require (
 	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261228152620-9e3bbabc4806 // indirect
 	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829
-	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261228135358-e343d5030e68
+	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261230103655-cde15aa75b4d
 	github.com/alekzonder/tariboy/next/libs/operationkit v0.0.0-20261217110441-0d89944f265d
-	github.com/alekzonder/tariboy/next/libs/resourcekit v0.0.0-20261228152620-9e3bbabc4806
+	github.com/alekzonder/tariboy/next/libs/resourcekit v0.0.0-20261230103655-cde15aa75b4d
 	github.com/alekzonder/tariboy/next/libs/skillkit v0.0.0-20261228133202-1a40e2d4b808
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
