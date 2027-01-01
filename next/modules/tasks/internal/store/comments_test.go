@@ -42,7 +42,7 @@ func TestMentions(t *testing.T) {
 	in.Text = "different"
 	denied(t, s, alice, "comment", in, ErrConflict)
 	task = show(t, s, bob, task.Key)
-	if task.Version != 2 || task.Status != "waiting" || task.Level != "comment" || !slices.Equal(task.Access, []string{"bob", "customer"}) {
+	if task.Version != 3 || !slices.Equal(task.WaitingFor, []string{"agent:customer", "bob", "customer"}) || task.Status != "waiting" || task.Level != "comment" || !slices.Equal(task.Access, []string{"bob", "customer"}) {
 		t.Fatal(task)
 	}
 	messages := notices(t, s, "mention")
@@ -77,12 +77,13 @@ func TestMentions(t *testing.T) {
 func TestConcurrentCommentsAndEdit(t *testing.T) {
 	s := setup(t)
 	task := create(t, s, "", "alice")
+	run(t, s, alice, "comment", Input{Key: task.Key, Text: "@bob"})
 	errs := make(chan error, 3)
 	for _, text := range []string{"@bob", "@bob again"} {
 		go func() { _, err := s.Do(t.Context(), alice, "comment", Input{Key: task.Key, Text: text}); errs <- err }()
 	}
 	go func() {
-		_, err := s.Do(t.Context(), alice, "update", Input{Key: task.Key, Title: "changed", Version: 1})
+		_, err := s.Do(t.Context(), alice, "update", Input{Key: task.Key, Title: "changed", Version: 2})
 		errs <- err
 	}()
 	for range 3 {
@@ -92,7 +93,7 @@ func TestConcurrentCommentsAndEdit(t *testing.T) {
 	}
 	list := run(t, s, bob, "comments", Input{Key: task.Key}).([]Comment)
 	got := show(t, s, bob, task.Key)
-	if len(list) != 2 || list[0].ID >= list[1].ID || got.Version != 2 || got.Title != "changed" || len(got.Access) != 1 {
+	if len(list) != 3 || list[0].ID >= list[1].ID || got.Version != 3 || got.Title != "changed" || len(got.Access) != 1 {
 		t.Fatal(list, got)
 	}
 }
@@ -176,6 +177,9 @@ func TestOutboxFailureRollsBackInvitation(t *testing.T) {
 	}
 	denied(t, s, customer, "comment", Input{Key: task.Key, Text: "@bob"}, nil)
 	denied(t, s, bob, "show", Input{Key: task.Key}, ErrNotFound)
+	if got := show(t, s, customer, task.Key); got.Version != 1 || len(got.WaitingFor) != 0 {
+		t.Fatal(got)
+	}
 	if rows := run(t, s, customer, "comments", Input{Key: task.Key}).([]Comment); len(rows) != 0 {
 		t.Fatal(rows)
 	}

@@ -88,11 +88,7 @@ func TestRankUpgrade(t *testing.T) {
 	if err = migrate(db, fstest.MapFS{"00001_initial.sql": {Data: first}}); err != nil {
 		t.Fatal(err)
 	}
-	old := &Store{DB: db}
-	run(t, old, customer, "queue-create", Input{Queue: "DEV"})
-	for _, n := range []int64{2, 1} {
-		run(t, old, customer, "create", Input{Queue: "DEV", Title: "task", Importance: &n})
-	}
+	seedLegacy(t, db)
 	db.Close()
 	s := openDB(t, path)
 	for _, index := range []string{"ranked", "assignments"} {
@@ -147,4 +143,56 @@ func TestIgnoreHostMigrations(t *testing.T) {
 		return errors.New("host migration ran on tasks database")
 	}, nil)
 	openDB(t, filepath.Join(t.TempDir(), "tasks.db"))
+}
+
+func seedLegacy(t *testing.T, db *sql.DB) {
+	t.Helper()
+	_, err := db.Exec(`INSERT INTO queues(prefix,counter) VALUES('DEV',2);
+ INSERT INTO tasks(key,queue,title,description,assignee,instance,author,status,rank,importance,created,updated)
+ VALUES('DEV-1','DEV','task','','','','customer','open',2,2,'a','a'),
+ ('DEV-2','DEV','task','','','','customer','open',2,1,'b','b');
+ INSERT INTO comments(key,author,text,created) VALUES('DEV-1','customer','@alice','c')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReplyUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	files := fstest.MapFS{}
+	for _, name := range []string{"00001_initial.sql", "00002_importance.sql"} {
+		data, err := migrations.ReadFile("migrations/sqlite/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = &fstest.MapFile{Data: data}
+	}
+	if err = migrate(db, files); err != nil {
+		t.Fatal(err)
+	}
+	seedLegacy(t, db)
+	db.Close()
+	s := openDB(t, path)
+	task := show(t, s, customer, "DEV-1")
+	if task.WaitingFor == nil || task.ReplyRequests == nil || len(task.WaitingFor) != 0 || task.Version != 1 || run(t, s, customer, "queues", Input{}).([]Queue)[0].ReplyMode != "semi" {
+		t.Fatal(task)
+	}
+	s.Resolve = func(context.Context, string) (string, error) { return alice.Instance, nil }
+	run(t, s, customer, "queue-mode", Input{Queue: "DEV", ReplyMode: "automatic"})
+	c := run(t, s, customer, "comment", Input{Key: task.Key, Text: "@alice"}).(Comment)
+	s.DB.Close()
+	s = openDB(t, path)
+	task = show(t, s, customer, task.Key)
+	if task.Status != "waiting" || len(task.ReplyRequests) != 1 || task.ReplyRequests[0].CommentID != c.ID || c.ID != 2 {
+		t.Fatal(task)
+	}
+	run(t, s, alice, "comment", Input{Key: task.Key, Text: "ok"})
+	if got := show(t, s, customer, task.Key); got.Status != "open" {
+		t.Fatal(got)
+	}
 }

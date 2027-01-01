@@ -14,8 +14,9 @@ import (
 
 type transaction struct {
 	*goqu.TxDatabase
-	ctx   context.Context
-	actor Actor
+	ctx    context.Context
+	actor  Actor
+	edited map[string]bool // Tasks already versioned by a move or reassignment.
 }
 
 func (a Actor) author() string {
@@ -72,7 +73,7 @@ func (s *Store) Do(ctx context.Context, actor Actor, action string, in Input) (a
 		return nil, err
 	}
 	defer tx.Rollback()
-	q := transaction{tx, ctx, actor}
+	q := transaction{tx, ctx, actor, map[string]bool{}}
 	body, result, err := q.request(action, in)
 	if err != nil {
 		return nil, err
@@ -88,7 +89,8 @@ func (s *Store) Do(ctx context.Context, actor Actor, action string, in Input) (a
 		return nil, err
 	}
 	if action == "move" || action == "assign" || action == "owners" || action == "access" {
-		if err = q.cancelRevoked(); err != nil {
+		result, err = q.afterAccessChange(action, in.Key, result)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -140,7 +142,7 @@ func (q *transaction) request(action string, in Input) (string, any, error) {
 		_, err = q.get(comment.Key)
 		return body, comment, err
 	}
-	var task Task
+	task := Task{WaitingFor: []string{}, ReplyRequests: []ReplyRequest{}}
 	if err = json.Unmarshal([]byte(stored.Result), &task); err != nil {
 		return body, nil, err
 	}
@@ -150,7 +152,7 @@ func (q *transaction) request(action string, in Input) (string, any, error) {
 
 func (q *transaction) run(action string, in Input, agent Actor, mentions []Actor) (any, error) {
 	switch action {
-	case "queue-create", "owners", "queues":
+	case "queue-create", "owners", "queues", "queue-mode":
 		return q.queues(action, in, agent)
 	case "create":
 		return q.create(in, agent)
@@ -160,6 +162,9 @@ func (q *transaction) run(action string, in Input, agent Actor, mentions []Actor
 			if value != "" {
 				ds = ds.Where(goqu.I("t." + field).Eq(value))
 			}
+		}
+		if in.WaitingFor != "" {
+			ds = ds.Where(goqu.I("t.key").In(q.From("reply_requests").Select("key").Where(goqu.Ex{"recipient": in.WaitingFor})))
 		}
 		return fitPage(q.list(page(ds, in)))
 	}
@@ -182,14 +187,13 @@ func (q *transaction) run(action string, in Input, agent Actor, mentions []Actor
 		return nil, ErrForbidden
 	}
 	switch action {
+	case "dismiss":
+		return q.dismiss(task, in)
 	case "access":
 		if err = q.changeMember("access", "key", task.Key, in.Operation, agent); err != nil {
 			return nil, err
 		}
-		if err = q.event(task, "updated", 0); err != nil {
-			return nil, err
-		}
-		return q.get(task.Key)
+		return task, nil
 	case "done", "assign", "move", "update":
 		return q.edit(task, action, in, agent)
 	default:
@@ -225,6 +229,9 @@ func (q *transaction) list(ds *goqu.SelectDataset) ([]Task, error) {
 			return nil, err
 		}
 		tasks[i].Access = names
+		if err = q.loadReplies(&tasks[i]); err != nil {
+			return nil, err
+		}
 	}
 	return tasks, nil
 }
@@ -249,7 +256,7 @@ func (s *Store) Candidates(ctx context.Context, a Actor) ([]Task, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	q := transaction{tx, ctx, a}
+	q := transaction{tx, ctx, a, nil}
 	return q.list(q.tasks().Where(goqu.Ex{"t.assignee": a.Name, "t.instance": a.Instance, "s.category": []string{"open", "active"}}))
 }
 
@@ -371,7 +378,9 @@ func (q *transaction) edit(task Task, action string, in Input, agent Actor) (Tas
 			if err = q.transition(task, in.Status); err != nil {
 				return Task{}, err
 			}
-			values["status"] = in.Status
+			if err = q.explicitStatus(task, in.Status, values); err != nil {
+				return Task{}, err
+			}
 		}
 		if len(values) == 0 {
 			return task, nil
@@ -382,6 +391,7 @@ func (q *transaction) edit(task Task, action string, in Input, agent Actor) (Tas
 	if err != nil {
 		return Task{}, err
 	}
+	q.edited[task.Key] = true
 	return q.changed(task.Key, "updated", task)
 }
 
@@ -411,7 +421,7 @@ func (q *transaction) changed(key, kind string, old Task) (Task, error) {
 	}
 	err = q.event(task, kind, 0)
 	if hidden {
-		return Task{Key: key}, err
+		return Task{Key: key, WaitingFor: []string{}, ReplyRequests: []ReplyRequest{}}, err
 	}
 	return task, err
 }
