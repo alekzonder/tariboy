@@ -106,7 +106,7 @@ try:
     for name in ("alice", "bob"):
         run("agent", "create", name, "--image", "basic-with-tasks", "--harness", "stub", "--permission-mode", "default")
         run("agent", "start", name)
-    task("queue-create", "DEV")
+    assert task("queue-create", "DEV")["reply_mode"] == "semi"
     socket, = (root / "run").glob("*/rpc.sock")
     sp.run(["sdk-consumer", socket, "enabled"], env=env, check=True, timeout=20)
     assert task("create", "DEV-2", "что ты умеешь?", "--assignee", "tasker", ok=False)["code"] == "tasks.invalid_input"
@@ -131,6 +131,12 @@ try:
         wait(lambda: all(i["status"] != "running" for i in run("iteration", "list", name)))
         history = run("iteration", "list", name)
         assert [i["status"] for i in history] == ["completed"] * count, history
+    pending, = task("list", "--status", "waiting", "--waiting-for", "customer")
+    assert pending["key"] == "DEV-2" and pending["waiting_for"] == ["customer"]
+    assert task("list", "--waiting-for", "bob") == []
+    task("comment", "DEV-2", "Thanks for reviewing")
+    paused = task("show", "DEV-2")
+    assert paused["waiting_for"] == [] and paused["status"] == "waiting"
     task("access", "DEV-2", "remove", "bob")
     assert task("update", "DEV-2", "--status", "open", "--expected-version", str(initial["version"]), ok=False)["code"] == "tasks.conflict"
     assert task("show", "DEV-2")["status"] == "waiting"
@@ -138,11 +144,19 @@ try:
     moved = task("move", "DEV-1", "DEV-2")
     assert moved["parent"] == "DEV-2"
     assert task("done", "DEV-1", "--expected-version", str(moved["version"]))["status"] == "done"
+    assert task("queue-mode", "DEV", "automatic")["reply_mode"] == "automatic"
+    run("agent", "stop", "bob")
+    ticket = task("create", "DEV", "Confirm timeout")
+    mention = task("comment", ticket["key"], "@bob check timeout")
+    paused = task("show", ticket["key"])
+    assert paused["status"] == "waiting" and paused["reply_requests"][0]["comment_id"] == mention["id"]
+    resumed = task("dismiss", ticket["key"], "bob", "--expected-version", str(paused["version"]))
+    assert resumed["status"] == "open" and resumed["waiting_for"] == []
     run("module", "disable", "tasks")
     task("list", ok=False)
     sp.run(["sdk-consumer", socket, "disabled"], env=env, check=True, timeout=20)
     run("module", "enable", "tasks")
-    assert len(task("list")) == 3
+    assert len(task("list")) == 4
     run("module", "unlink", "ttasks")
 except Exception:
     print(run("module", "logs", "tasks"))
