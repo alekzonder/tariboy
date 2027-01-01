@@ -180,6 +180,7 @@ func (q *transaction) transfer(task Task, in Input) error {
 		return err
 	}
 	for _, row := range rows {
+		q.edited[row.Key] = true
 		row.Version++
 		if _, err := q.Update("tasks").Prepared(true).Set(goqu.Record{"queue": in.Queue, "version": row.Version, "updated": timestamp()}).Where(goqu.Ex{"key": row.Key}).Executor().ExecContext(q.ctx); err != nil {
 			return err

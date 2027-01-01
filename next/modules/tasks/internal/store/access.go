@@ -75,10 +75,15 @@ func (q *transaction) changeMember(table, field, key, op string, agent Actor) er
 }
 
 func (q *transaction) queues(action string, in Input, agent Actor) (any, error) {
-	ds := q.From("queues").Prepared(true).Select("prefix", "model").Order(goqu.C("prefix").Asc())
+	ds := q.From("queues").Prepared(true).Select("prefix", "model", "reply_mode").Order(goqu.C("prefix").Asc())
 	if action != "queues" {
 		if !q.actor.Operator {
 			return nil, ErrForbidden
+		}
+		if action == "queue-mode" {
+			if err := q.setReplyMode(in); err != nil {
+				return nil, err
+			}
 		}
 		if action == "queue-create" {
 			result, err := q.Insert("queues").Prepared(true).Rows(goqu.Record{"prefix": in.Queue}).OnConflict(goqu.DoNothing()).Executor().ExecContext(q.ctx)
@@ -146,19 +151,10 @@ func (s *Store) Remove(ctx context.Context, a Actor) error {
 		return err
 	}
 	defer tx.Rollback()
-	q := transaction{tx, ctx, Actor{Operator: true}}
+	q := transaction{tx, ctx, Actor{Operator: true}, map[string]bool{}}
 	var removed []string
 	if err := tx.From("access").Prepared(true).Select("key").Where(goqu.Ex{"instance": a.Instance}).ScanValsContext(ctx, &removed); err != nil {
 		return err
-	}
-	for _, key := range removed {
-		task, err := q.get(key)
-		if err != nil {
-			return err
-		}
-		if err = q.event(task, "updated", 0); err != nil {
-			return err
-		}
 	}
 	for _, table := range []string{"owners", "access", "goal_state", "deliveries"} {
 		if _, err := tx.Delete(table).Prepared(true).Where(goqu.Ex{"instance": a.Instance}).Executor().ExecContext(ctx); err != nil {
@@ -174,5 +170,25 @@ func (s *Store) Remove(ctx context.Context, a Actor) error {
 			return err
 		}
 	}
+	if err = q.reconcileReplies(removed...); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+func (q *transaction) afterAccessChange(action, key string, result any) (any, error) {
+	var accessChanged []string
+	if action == "access" {
+		accessChanged = []string{key}
+	}
+	if err := q.reconcileReplies(accessChanged...); err != nil {
+		return nil, err
+	}
+	if err := q.cancelRevoked(); err != nil {
+		return nil, err
+	}
+	if task, ok := result.(Task); ok && task.Level != "" {
+		return q.get(task.Key)
+	}
+	return result, nil
 }

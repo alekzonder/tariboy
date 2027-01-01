@@ -109,6 +109,15 @@ func (q *transaction) comment(task Task, in Input, mentions []Actor) (Comment, e
 	if c.ID, err = r.LastInsertId(); err != nil {
 		return c, err
 	}
+	if len(task.WaitingFor) > 0 {
+		instance := q.actor.Instance
+		if q.actor.Operator {
+			instance = ""
+		}
+		if err = q.clearReplies(goqu.Ex{"key": task.Key, "instance": instance}); err != nil {
+			return c, err
+		}
+	}
 	for _, recipient := range mentions {
 		if recipient.Name != "" && recipient.Instance == "" {
 			c.Unresolved = append(c.Unresolved, recipient.Name)
@@ -117,13 +126,18 @@ func (q *transaction) comment(task Task, in Input, mentions []Actor) (Comment, e
 		if err = q.invite(task, c, recipient); err != nil {
 			return c, err
 		}
+		if !terminal(task.Category) {
+			if err = q.requestReply(c, recipient); err != nil {
+				return c, err
+			}
+		}
 	}
-	if len(mentions) > 0 {
-		updated, err := q.get(task.Key)
+	if len(mentions) > 0 || len(task.WaitingFor) > 0 {
+		task, err = q.finishReplies(task)
 		if err != nil {
 			return c, err
 		}
-		if _, err = encodeResult(updated); err != nil {
+		if _, err = encodeResult(task); err != nil {
 			return c, err
 		}
 	}
@@ -191,7 +205,7 @@ func (s *Store) Valid(ctx context.Context, d Delivery) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	q := transaction{tx, ctx, Actor{Name: d.Name, Instance: d.Instance}}
+	q := transaction{tx, ctx, Actor{Name: d.Name, Instance: d.Instance}, nil}
 	var present bool
 	_, err = tx.From("deliveries").Prepared(true).Select(goqu.V(1)).Where(goqu.Ex{"id": d.ID, "sent": 0}).ScanValContext(ctx, &present)
 	if err != nil || !present || d.Instance == "" {

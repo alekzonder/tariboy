@@ -30,6 +30,8 @@ type Actor struct {
 // Input uses Agent for assign and individual add/remove operations,
 // Assignee for create and list. Version is required for task field edits.
 type Input struct {
+	WaitingFor  string  `json:"waiting_for,omitempty"`
+	ReplyMode   string  `json:"reply_mode,omitempty"`
 	Key         string  `json:"key"`
 	Queue       string  `json:"queue"`
 	Title       string  `json:"title"`
@@ -49,30 +51,39 @@ type Input struct {
 }
 
 type Queue struct {
-	Prefix string   `json:"prefix"`
-	Model  string   `json:"model"`
-	Owners []string `json:"owners" db:"-"`
+	ReplyMode string   `json:"reply_mode" db:"reply_mode"`
+	Prefix    string   `json:"prefix"`
+	Model     string   `json:"model"`
+	Owners    []string `json:"owners" db:"-"`
 }
 
 type Task struct {
-	Instance    string   `json:"-"`
-	ID          int64    `json:"id"`
-	Key         string   `json:"key"`
-	Queue       string   `json:"queue"`
-	Parent      string   `json:"parent"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Assignee    string   `json:"assignee"`
-	Author      string   `json:"author"`
-	Access      []string `json:"access" db:"-"`
-	Status      string   `json:"status"`
-	Category    string   `json:"category"`
-	Level       string   `json:"level"`
-	Priority    string   `json:"priority"`
-	Importance  int64    `json:"importance"`
-	Version     int64    `json:"version"`
-	Created     string   `json:"created"`
-	Updated     string   `json:"updated"`
+	WaitingFor    []string       `json:"waiting_for" db:"-"`
+	ReplyRequests []ReplyRequest `json:"reply_requests" db:"-"`
+	Instance      string         `json:"-"`
+	ID            int64          `json:"id"`
+	Key           string         `json:"key"`
+	Queue         string         `json:"queue"`
+	Parent        string         `json:"parent"`
+	Title         string         `json:"title"`
+	Description   string         `json:"description"`
+	Assignee      string         `json:"assignee"`
+	Author        string         `json:"author"`
+	Access        []string       `json:"access" db:"-"`
+	Status        string         `json:"status"`
+	Category      string         `json:"category"`
+	Level         string         `json:"level"`
+	Priority      string         `json:"priority"`
+	Importance    int64          `json:"importance"`
+	Version       int64          `json:"version"`
+	Created       string         `json:"created"`
+	Updated       string         `json:"updated"`
+}
+
+type ReplyRequest struct {
+	Recipient string `json:"recipient"`
+	CommentID int64  `json:"comment_id" db:"comment_id"`
+	Created   string `json:"created"`
 }
 
 type Comment struct {
