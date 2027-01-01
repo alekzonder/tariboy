@@ -109,9 +109,9 @@ func TestOrderingAndVersions(t *testing.T) {
 		t.Fatal(first)
 	}
 	run(t, s, customer, "queue-create", Input{Queue: "ALT"})
-	for _, n := range []int64{0, -1, 50, -2} {
+	for _, n := range []int64{0, -1, 2, 1, 50} {
 		priority := "P2"
-		if n == -2 {
+		if n == 50 {
 			priority = "P1"
 		}
 		run(t, s, customer, "create", Input{Queue: "ALT", Title: "alt", Assignee: "alice", Priority: priority, Importance: &n})
@@ -131,7 +131,7 @@ func TestOrderingAndVersions(t *testing.T) {
 	}
 	in.Status = "bogus"
 	denied(t, s, alice, "update", in, nil)
-	want := []string{"ALT-4", "ALT-3", "DEV-1", "ALT-1", "ALT-2"}
+	want := []string{"ALT-5", "ALT-2", "DEV-1", "ALT-1", "ALT-4", "ALT-3"}
 	goals, err := s.Candidates(t.Context(), alice)
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +146,7 @@ func TestOrderingAndVersions(t *testing.T) {
 		}
 	}
 	page := run(t, s, alice, "list", Input{Queue: "ALT", Status: "open", Assignee: "alice", Limit: 1, Offset: 1}).([]Task)
-	if len(page) != 1 || page[0].Key != "ALT-3" {
+	if len(page) != 1 || page[0].Key != "ALT-2" {
 		t.Fatal(page)
 	}
 	denied(t, s, alice, "list", Input{Limit: -1}, nil)

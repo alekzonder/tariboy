@@ -201,7 +201,7 @@
             "key": "importance",
             "name": "importance",
             "type": "int64",
-            "help": "Higher first within priority, default 0"
+            "help": "Lower first within priority, default 0"
           },
           {
             "key": "request_id",
@@ -351,7 +351,7 @@
             "key": "importance",
             "name": "importance",
             "type": "int64",
-            "help": "Higher first within priority, default 0"
+            "help": "Lower first within priority, default 0"
           },
           {
             "key": "version",

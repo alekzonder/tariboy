@@ -115,11 +115,12 @@ try:
     missing = sp.run(["ttasks", "done", "DEV-99"], env=env, capture_output=True, timeout=20)
     assert missing.returncode and b"Task not found" in missing.stderr and b"Hint:" in missing.stderr, missing
     task("create", "DEV", "hidden")
-    initial = task("create", "DEV", "initial")
+    initial = task("create", "DEV", "initial", "--importance", "2")
     assigned = task("assign", "DEV-2", "alice")
     assert assigned["assignee"] == "alice"
     wait(Path("started").exists)
-    task("create", "DEV", "urgent", "--assignee", "alice", "--importance", "100")
+    task("create", "DEV", "urgent", "--assignee", "alice", "--importance", "1")
+    assert [t["key"] for t in task("list", "--assignee", "alice")] == ["DEV-3", "DEV-2"]
     run("module", "restart", "tasks")
     Path("resume").touch()
     wait(lambda: task("show", "DEV-3")["status"] == "done")

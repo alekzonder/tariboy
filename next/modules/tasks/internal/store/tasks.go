@@ -211,7 +211,7 @@ func (q *transaction) tasks() *goqu.SelectDataset {
 	}
 	return q.visible().Join(goqu.T("statuses").As("s"), goqu.On(goqu.I("t.status").Eq(goqu.I("s.status")))).
 		Select("t.instance", "t.id", "t.key", "t.queue", goqu.COALESCE(goqu.I("t.parent"), "").As("parent"), "t.title", "t.description", "t.assignee", "t.author", "t.status", "s.category", level.As("level"), goqu.L("'P' || t.rank").As("priority"), "t.importance", "t.version", "t.created", "t.updated").
-		Order(goqu.I("t.rank").Asc(), goqu.I("t.importance").Desc(), goqu.I("t.created").Asc(), goqu.I("t.id").Asc())
+		Order(goqu.I("t.rank").Asc(), goqu.I("t.importance").Asc(), goqu.I("t.created").Asc(), goqu.I("t.id").Asc())
 }
 
 func (q *transaction) list(ds *goqu.SelectDataset) ([]Task, error) {

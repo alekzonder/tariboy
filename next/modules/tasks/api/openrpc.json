@@ -303,7 +303,7 @@
           "name": "importance",
           "required": false,
           "schema": {
-            "description": "Higher first within priority, default 0",
+            "description": "Lower first within priority, default 0",
             "format": "int64",
             "type": "integer"
           }
@@ -965,7 +965,7 @@
           "name": "importance",
           "required": false,
           "schema": {
-            "description": "Higher first within priority, default 0",
+            "description": "Lower first within priority, default 0",
             "format": "int64",
             "type": "integer"
           }
