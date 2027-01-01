@@ -113,6 +113,7 @@ test("Tasks contributes the ranked queue and an existing agent’s goal", async 
       await dialog.getByLabel("Title").fill(title);
       await dialog.getByLabel("Importance").fill(importance);
       if (importance === "1") {
+        await dialog.getByLabel("Title").focus();
         await items.queueCreate({ queue: "AAA" });
         await items.create({
           queue: "AAA",
@@ -121,6 +122,7 @@ test("Tasks contributes the ranked queue and an existing agent’s goal", async 
         });
         await expect(page.getByText("AAA", { exact: true })).toBeVisible();
         await expect(dialog).toHaveAccessibleName(/New task in DEV/);
+        await expect(dialog.getByLabel("Title")).toBeFocused();
         await snapshot("tasks-new-task");
       }
       await dialog.getByRole("button", { name: "Create task" }).click();
