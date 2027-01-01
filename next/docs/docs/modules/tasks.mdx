@@ -30,7 +30,7 @@ accidental mode changes. Processes sharing an OS account still trust one another
 Build the Tasks module with Node.js 24 and the Go toolchain. Install and
 enable it on the [UI Host](ui.mdx) to serve the extension and on each
 server that owns tasks. Reload Workbench after changing installed extensions.
-The **Tasks** link is available with Tasks API 1.1. Select the target
+The **Tasks** link is available with Tasks API 1.2. Select the target
 server in the header when the workspace has more than one.
 
 Choose **Create queue** on an empty server or **Manage queues** in the sidebar.
@@ -127,6 +127,15 @@ parent, supply a parent key from the destination queue. Every task keeps its
 key, discussion, assignments and explicit access. Versions increase and
 queue ownership and inherited access follow the new location. Omitting
 `--queue` keeps the branch in its current queue.
+
+Tasks API 1.2 adds the operator-only `tasks.items.revision({})` method.
+Subscribe with `tasks.items.revision.watch({}, onData, onError)` or
+`Items.WatchRevision` before reading the workspace. The result contains
+an opaque `revision` string. Reread on each new value and on every
+reconnection, even if the value matches. The provider starts with a fresh
+token on each launch. It coalesces changes and retries publication of the
+payload-free `tasks.changed` event. Clients can compare tokens for equality
+but cannot count changes or infer their order.
 
 Operator clients can subscribe to `tasks.items.show` and `tasks.items.list`.
 For example, use `tasks.items.list.watch({ queue: 'DEV' }, onData, onError)`

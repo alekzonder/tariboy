@@ -7,7 +7,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 )
 
-const Version = "1.1.0"
+const Version = "1.2.0"
 
 type SchemaTasksItemsComment struct {
 	Author     string    `json:"author"`
@@ -46,6 +46,9 @@ type SchemaTasksItemsGoalView struct {
 	Key    string  `json:"key"`
 	Paused *string `json:"paused,omitempty"`
 	Pinned *string `json:"pinned,omitempty"`
+}
+type SchemaTasksItemsRevisionView struct {
+	Revision string `json:"revision"`
 }
 type ItemsAccessParams struct {
 	Agent     string  `json:"agent"`
@@ -132,6 +135,8 @@ type ItemsResetParams struct {
 	Agent string `json:"agent"`
 }
 type ItemsResetResult SchemaTasksItemsGoalView
+type ItemsRevisionParams struct{}
+type ItemsRevisionResult SchemaTasksItemsRevisionView
 type ItemsShowParams struct {
 	Key string `json:"key"`
 }
@@ -226,6 +231,14 @@ func (v ItemsClient) Reset(ctx context.Context, p ItemsResetParams) (ItemsResetR
 	var out ItemsResetResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "tasks.items.reset", p, &out)
 	return out, err
+}
+func (v ItemsClient) Revision(ctx context.Context, p ItemsRevisionParams) (ItemsRevisionResult, error) {
+	var out ItemsRevisionResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "tasks.items.revision", p, &out)
+	return out, err
+}
+func (v ItemsClient) WatchRevision(ctx context.Context, p ItemsRevisionParams, onData func(ItemsRevisionResult), onError func(error)) (func() error, error) {
+	return sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "tasks.items.revision", p, onData, onError)
 }
 func (v ItemsClient) Show(ctx context.Context, p ItemsShowParams) (ItemsShowResult, error) {
 	var out ItemsShowResult

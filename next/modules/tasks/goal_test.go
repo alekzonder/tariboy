@@ -59,10 +59,11 @@ func (h *fakeHost) Call(_ context.Context, method string, input, result any) err
 
 func TestGoalDelivery(t *testing.T) {
 	ctx := t.Context()
-	s, err := store.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	db, err := store.Open(filepath.Join(t.TempDir(), "tasks.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	s := server{Store: db}
 	defer s.DB.Close()
 	a := store.Actor{Name: "bob", Instance: "abc"}
 	host := &fakeHost{snapshot: moduleproto.AgentSnapshot{Name: a.Name, Instance: a.Instance, Running: true, Capabilities: []string{"mail", "tasks.goal", "tasks.show"}}, sent: map[string]mailkit.Letter{}, loseReply: true}
@@ -77,13 +78,13 @@ func TestGoalDelivery(t *testing.T) {
 	apply("create", store.Input{Queue: "DEV", Title: "work", Assignee: a.Name})
 	run := func(action, key, iteration string) goalView {
 		t.Helper()
-		v, err := goal(ctx, s, host, host.snapshot, action, key, iteration)
+		v, err := s.goal(ctx, host, host.snapshot, action, key, iteration)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return v
 	}
-	if _, err := goal(ctx, s, host, host.snapshot, "sync", "", ""); err == nil {
+	if _, err := s.goal(ctx, host, host.snapshot, "sync", "", ""); err == nil {
 		t.Fatal("missing send failure")
 	}
 	run("sync", "", "")
@@ -144,10 +145,11 @@ func TestForbiddenCaller(t *testing.T) {
 
 func TestWaitingReleasesPinBeforeResuming(t *testing.T) {
 	ctx := t.Context()
-	s, err := store.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	db, err := store.Open(filepath.Join(t.TempDir(), "tasks.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	s := server{Store: db}
 	defer s.DB.Close()
 	snap := moduleproto.AgentSnapshot{Name: "bob", Instance: "abc"}
 	s.Resolve = func(context.Context, string) (string, error) { return snap.Instance, nil }
@@ -160,12 +162,12 @@ func TestWaitingReleasesPinBeforeResuming(t *testing.T) {
 	apply("queue-create", store.Input{Queue: "DEV"})
 	apply("create", store.Input{Queue: "DEV", Title: "work", Assignee: "bob"})
 	apply("create", store.Input{Queue: "DEV", Title: "urgent", Assignee: "bob", Priority: "P1"})
-	if _, err := goal(ctx, s, nil, snap, "pin", "DEV-1", ""); err != nil {
+	if _, err := s.goal(ctx, nil, snap, "pin", "DEV-1", ""); err != nil {
 		t.Fatal(err)
 	}
 	apply("update", store.Input{Key: "DEV-1", Status: "waiting", Version: 1})
 	apply("update", store.Input{Key: "DEV-1", Status: "open", Version: 2})
-	got, err := goal(ctx, s, nil, snap, "goal", "", "")
+	got, err := s.goal(ctx, nil, snap, "goal", "", "")
 	if err != nil || got.Pinned != "" || got.Key != "DEV-2" {
 		t.Fatal(got, err)
 	}
@@ -175,10 +177,11 @@ func TestGoalRecovery(t *testing.T) {
 	for _, scenario := range []string{"offline", "retry", "pin during failure", "tied", "empty", "reassigned"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := t.Context()
-			s, err := store.Open(filepath.Join(t.TempDir(), "tasks.db"))
+			db, err := store.Open(filepath.Join(t.TempDir(), "tasks.db"))
 			if err != nil {
 				t.Fatal(err)
 			}
+			s := server{Store: db}
 			defer s.DB.Close()
 			host := &fakeHost{snapshot: moduleproto.AgentSnapshot{Name: "bob", Instance: "abc", Running: true, Capabilities: []string{"mail", "tasks.goal", "tasks.show"}}, sent: map[string]mailkit.Letter{}}
 			s.Resolve = func(context.Context, string) (string, error) { return "abc", nil }
@@ -190,7 +193,7 @@ func TestGoalRecovery(t *testing.T) {
 			}
 			run := func(action, key, iteration string) goalView {
 				t.Helper()
-				v, err := goal(ctx, s, host, host.snapshot, action, key, iteration)
+				v, err := s.goal(ctx, host, host.snapshot, action, key, iteration)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -244,7 +247,7 @@ func TestGoalRecovery(t *testing.T) {
 			case "retry":
 				host.snapshot.Active, host.snapshot.LatestStatus = false, "completed"
 				host.loseReply = true
-				if _, err := goal(ctx, s, host, host.snapshot, "sync", "", ""); err == nil {
+				if _, err := s.goal(ctx, host, host.snapshot, "sync", "", ""); err == nil {
 					t.Fatal("expected failure")
 				}
 				host.sent = map[string]mailkit.Letter{} // The host did not accept the second send.
@@ -279,6 +282,10 @@ func TestEventCommitDoesNotWaitForMail(t *testing.T) {
 	if err := s.reconcile(ctx, host, "observe"); err != nil || len(host.sent) > 0 {
 		t.Fatal(err, host.sent)
 	}
+	revision := s.revision
+	if revision == "" {
+		t.Fatal("missing goal invalidation")
+	}
 	if err := s.reconcile(ctx, host, "changed"); err == nil {
 		t.Fatal("expected unavailable mail")
 	}
@@ -287,6 +294,9 @@ func TestEventCommitDoesNotWaitForMail(t *testing.T) {
 		if err := s.reconcile(ctx, host, action); err != nil || !host.loseReply {
 			t.Fatal("premature retry", err)
 		}
+	}
+	if s.revision != revision {
+		t.Fatal("delivery state invalidated goal")
 	}
 	host.loseReply = false
 	if err := s.reconcile(ctx, host, "sync"); err != nil || len(host.sent) != 1 {

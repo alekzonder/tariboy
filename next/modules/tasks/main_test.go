@@ -68,8 +68,19 @@ func TestTasksProvider(t *testing.T) {
 		Name string
 		Data map[string]any
 	}
-	events := make(chan published, 1)
+	events := make(chan published, 8)
+	changed := make(chan struct{}, 1)
 	if err := rpckit.Register(&reg, "core.event.publish", func(ctx context.Context, event published) (bool, error) {
+		if event.Name == "changed" {
+			if len(event.Data) != 0 {
+				t.Error("unexpected invalidation payload", event.Data)
+			}
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+			return true, nil
+		}
 		select {
 		case events <- event:
 			return true, nil
@@ -137,9 +148,27 @@ func TestTasksProvider(t *testing.T) {
 	call := func(caller moduleproto.Caller, action, params string, out any) error {
 		return peer.Call(ctx, "items."+action, moduleproto.Invocation{Caller: caller, Params: json.RawMessage(params)}, out)
 	}
+	revision := func() string {
+		t.Helper()
+		var out struct{ Revision string }
+		if err := call(op, "revision", "{}", &out); err != nil || out.Revision == "" {
+			t.Fatal(out, err)
+		}
+		return out.Revision
+	}
+	initial := revision()
 	var queue store.Queue
 	if err := call(op, "queue-create", `{"queue":"DEV"}`, &queue); err != nil || queue.Prefix != "DEV" {
 		t.Fatal(queue, err)
+	}
+	queued := revision()
+	if queued == initial {
+		t.Fatal("queue creation did not invalidate")
+	}
+	select {
+	case <-changed:
+	case <-ctx.Done():
+		t.Fatal("missing invalidation")
 	}
 	var queues []store.Queue
 	if err := call(op, "queues", `{"limit":1}`, &queues); err != nil || len(queues) != 1 || queues[0].Prefix != queue.Prefix {
@@ -162,6 +191,9 @@ func TestTasksProvider(t *testing.T) {
 			!strings.Contains(data.Error.Hint, tc.hint) || data.Error.Message == "" || strings.Contains(string(e.Data), "private") {
 			t.Errorf("%s %s: %v, diagnostic %+v", tc.action, tc.params, err, data)
 		}
+	}
+	if revision() != queued {
+		t.Fatal("reads or rejected writes invalidated")
 	}
 	var task store.Task
 	if err := call(op, "create", `{"queue":"DEV","title":"private","assignee":"bob"}`, &task); err != nil || task.Key != "DEV-1" {
@@ -209,6 +241,30 @@ func TestTasksProvider(t *testing.T) {
 	if err := call(bob, "goal", "{}", &view); err != nil || view.Agent != bob.Name || view.Key != task.Key {
 		t.Fatal(view, err)
 	}
+	before := revision()
+	if err := call(op, "pin", `{"agent":"bob","key":"DEV-1"}`, nil); err != nil || before == revision() {
+		t.Fatal("pin", err)
+	}
+	before = revision()
+	if err := call(op, "goal", `{"agent":"bob"}`, nil); err != nil || before != revision() {
+		t.Fatal("goal read", err)
+	}
+	if err := call(op, "create", `{"queue":"OPS","title":"other","priority":"P3"}`, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, write := range []struct{ action, params string }{
+		{"update", `{"key":"OPS-1","title":"edited","version":1}`},
+		{"comment", `{"key":"OPS-1","text":"hello"}`},
+	} {
+		before = revision()
+		if err := call(op, write.action, write.params, nil); err != nil || before == revision() {
+			t.Fatal(write.action, err)
+		}
+		var rows []store.Task
+		if err := call(op, "list", `{"limit":1}`, &rows); err != nil || len(rows) != 1 || rows[0].Key != task.Key {
+			t.Fatal(rows, err)
+		}
+	}
 	stale := bob
 	stale.Iteration = "old"
 	for _, tc := range []struct {
@@ -216,6 +272,8 @@ func TestTasksProvider(t *testing.T) {
 		action, params string
 		want           error
 	}{
+		{bob, "revision", "{}", store.ErrForbidden},
+		{moduleproto.Caller{Kind: "module", Name: "relay"}, "revision", "{}", store.ErrForbidden},
 		{stale, "goal", "{}", store.ErrForbidden},
 		{bob, "goal", `{"agent":"alice"}`, store.ErrForbidden},
 		{bob, "reset", `{"agent":"bob"}`, store.ErrForbidden},
@@ -227,5 +285,42 @@ func TestTasksProvider(t *testing.T) {
 		if e, ok := errors.AsType[*rpckit.Error](err); !ok || e.Code != -32010 || e.Message != tc.want.Error() {
 			t.Errorf("%s %s: %v, want %v", tc.action, tc.params, err, tc.want)
 		}
+	}
+}
+
+type revisionPublisher struct {
+	moduleproto.Client
+	server *server
+	calls  int
+}
+
+func (p *revisionPublisher) Call(_ context.Context, method string, params, out any) error {
+	p.calls++
+	switch p.calls {
+	case 1:
+		return errors.New("publication failed")
+	case 2:
+		p.server.mu.Lock()
+		p.server.invalidate()
+		p.server.mu.Unlock()
+	}
+	return nil
+}
+
+func TestRevisionRetryCoalescesWithoutLosingConcurrentWrites(t *testing.T) {
+	s := new(server)
+	p := &revisionPublisher{server: s}
+	s.invalidate()
+	s.invalidate()
+	if err := s.publishRevision(t.Context(), p); err == nil {
+		t.Fatal("expected publish error")
+	}
+	for range 3 {
+		if err := s.publishRevision(t.Context(), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p.calls != 3 {
+		t.Fatalf("got %d calls, want failed publication, retry and concurrent change", p.calls)
 	}
 }

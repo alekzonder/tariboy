@@ -14,7 +14,7 @@ func TestModuleContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Methods) != len(manifest.Commands) {
+	if len(c.Methods) != len(manifest.Commands)+1 || c.Version != "1.2.0" {
 		t.Fatal(c)
 	}
 	for _, m := range c.Methods {
@@ -26,6 +26,10 @@ func TestModuleContracts(t *testing.T) {
 			t.Fatal(m.Name, string(m.Params), err)
 		}
 		switch m.Name {
+		case "tasks.items.revision":
+			if len(p.Properties) != 0 || m.Watch == nil || strings.Join(m.Watch.Events, ",") != "tasks.changed" {
+				t.Fatal(m)
+			}
 		case "tasks.items.queues":
 			if len(p.Properties) != 2 || p.Properties["limit"] == nil || len(p.Required) != 0 || !strings.Contains(string(m.Result), `"type":"array"`) || !strings.Contains(string(m.Result), `"prefix"`) {
 				t.Fatal(string(m.Params), string(m.Result))
