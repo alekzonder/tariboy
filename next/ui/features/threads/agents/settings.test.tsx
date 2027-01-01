@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { useSlotContext } from "@tariboy/ui-sdk";
 import { Preview, existing } from "./settings.stories";
 
 HTMLDialogElement.prototype.showModal = function () {
@@ -203,4 +204,23 @@ test("an unreadable pinned image permits only revocation of existing grants", as
       capabilities: [],
     }),
   );
+});
+
+test("settings extensions receive the saved agent and server only when editing", () => {
+  function Extension() {
+    const { serverId, agent } = useSlotContext("agent.settings.sections");
+    return (
+      <span>
+        {serverId}/{agent}
+      </span>
+    );
+  }
+  const slot = vi.fn((name: string) =>
+    name === "agent.settings.sections" ? <Extension /> : null,
+  );
+  const view = render(<Preview slot={slot} />);
+  change("Name", existing.name);
+  expect(slot).not.toHaveBeenCalledWith("agent.settings.sections");
+  view.rerender(<Preview initial={existing} slot={slot} />);
+  expect(screen.getByText("A/developer")).toBeTruthy();
 });

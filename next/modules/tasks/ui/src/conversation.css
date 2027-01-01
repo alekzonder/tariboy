@@ -1,0 +1,40 @@
+.tariboy .tasks-demo .task-comment {
+  margin-top: var(--tb-space-16);
+  display: flex;
+  align-items: center;
+  gap: var(--tb-space-8);
+  flex-wrap: wrap;
+  textarea {
+    flex: 1 0 100%;
+    width: 100%;
+    margin: 0;
+    padding: var(--tb-space-10);
+    border: 1px solid var(--tb-color-muted);
+    border-radius: var(--tb-radius-field);
+    font-size: var(--tb-text-body);
+    line-height: var(--tb-leading-normal);
+    resize: vertical;
+  }
+  [role="status"] {
+    flex: 1 1 152px;
+    color: var(--task-meta);
+    font-size: var(--tb-text-label);
+  }
+  button {
+    margin-left: auto;
+    min-height: 36px;
+  }
+  @media (max-width: 760px) {
+    button {
+      min-height: 44px;
+    }
+    textarea {
+      font-size: var(--tb-text-panel);
+    }
+  }
+}
+.tariboy .tasks-demo .task-note .comment-time {
+  margin-left: var(--tb-space-4);
+  color: var(--task-meta);
+  font: var(--tb-text-label) var(--tb-font-mono);
+}

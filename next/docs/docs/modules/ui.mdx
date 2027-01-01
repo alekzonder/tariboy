@@ -81,6 +81,13 @@ Run `tariboy module restart ui` to apply them and
 `tariboy module disable ui` to close the listener. If you change `listen`,
 update each daemon's exact allowed origin, including scheme and port.
 
+## Tasks
+
+The optional [Tasks extension](tasks.mdx#workbench) adds a queue to the
+sidebar and a goal section to existing agents. The host supplies the
+selected server and agent name through the `agent.settings.sections` slot.
+The extension owns its controls, reads and writes.
+
 ## Agents
 
 Open **All agents** to filter by name, image or working directory across

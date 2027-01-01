@@ -25,6 +25,30 @@ Inside an iteration, ttasks calls the private tools socket. Missing credentials
 or denied calls fail without falling back to customer. This protects against
 accidental mode changes. Processes sharing an OS account still trust one another.
 
+## Workbench
+
+Build the Tasks module with Node.js 24 and the Go toolchain. Install and
+enable it on the [UI Host](ui.mdx) to serve the extension and on each
+server that owns tasks. Reload Workbench after changing installed extensions.
+The **Tasks** link is available with Tasks API 1.1. Select the target
+server in the header when the workspace has more than one.
+
+Choose **Create queue** on an empty server or **Manage queues** in the sidebar.
+Use **New task** for a root and **Add subtask** inside a task. Open a row
+to assign work, change status or post a comment. The actions menu contains
+**Edit task**, **Move branch** and **Branch access**. Use **Filters** to
+narrow the list by status, assignee or parent. On narrow screens use
+**Back to queue** to return to the list.
+
+Open an existing agent’s **Agent settings → Task goal** to pin an eligible
+task or reset automatic selection. Goal changes are saved separately from
+agent settings. A running iteration keeps its existing choice.
+
+The extension reads all pages and watches for task changes. Use **Refresh
+tasks** to reload queues and ownership after external changes. If a
+permissions update is interrupted, reopen the panel and verify each grant.
+Changing several grants is a sequence of individual operations.
+
 ## Give an agent work
 
 After enabling Tasks, build the worker image from the project root.

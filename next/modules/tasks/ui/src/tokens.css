@@ -1,0 +1,11 @@
+.tariboy .tasks-demo {
+  --task-open: var(--tb-color-secondary);
+  --task-working: #215eaa;
+  --task-wait: #895100;
+  --task-done: var(--tb-color-success);
+  --task-selected: #e2f2ef;
+  --task-accent: #046761;
+  --task-board: #f1f4f6;
+  --task-rule: var(--tb-color-grid);
+  --task-meta: var(--tb-color-label);
+}
