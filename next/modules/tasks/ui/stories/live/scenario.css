@@ -83,6 +83,7 @@
   & .lt-controls button,
   & .lt-discussion button {
     min-height: 40px;
+    transition: none;
     padding: 0 12px;
     border: 1px solid var(--live-line);
     background: var(--live-paper);

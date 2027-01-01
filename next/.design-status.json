@@ -1,6 +1,6 @@
 {
   "reviewScope": "Tasks · WebSocket updates",
-  "phase": "implementation",
+  "phase": "implementation_reviewed",
   "selectedConcept": "A · Queue Ledger",
   "conceptApproved": true,
   "designApproved": true,

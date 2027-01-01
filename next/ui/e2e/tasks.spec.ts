@@ -20,6 +20,13 @@ test("Tasks contributes the ranked queue and an existing agent’s goal", async 
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   const link = page.getByRole("link", { name: "Tasks", exact: true });
+  const watches = new Set<string>();
+  page.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => {
+      const { method, params } = JSON.parse(String(payload));
+      if (method === "daemon.watch") watches.add(params.method);
+    }),
+  );
   const agent = "ben";
   const { items } = createTasksClient(connection);
   const snapshot = async (name: string) => {
@@ -45,6 +52,17 @@ test("Tasks contributes the ranked queue and an existing agent’s goal", async 
       server.module("install", dir, "--approved", JSON.stringify(permissions));
     }
     server.module("config", "set", "ui", "listen", host.host);
+    // Chromium keeps established WebSockets open in offline emulation.
+    await page.addInitScript(() => {
+      window.WebSocket = class extends WebSocket {
+        constructor(...args: ConstructorParameters<typeof WebSocket>) {
+          super(...args);
+          window.addEventListener("offline", () => this.close(), {
+            once: true,
+          });
+        }
+      };
+    });
     await page.addInitScript(
       (url) =>
         localStorage.setItem(
@@ -112,7 +130,7 @@ test("Tasks contributes the ranked queue and an existing agent’s goal", async 
     expect((await items.show({ key: "DEV-2" })).queue).toBe("DEV");
     const rows = page
       .getByRole("region", { name: "Task queue" })
-      .getByRole("button");
+      .locator("[data-task]");
     await expect(rows).toHaveText([/DEV-2/, /DEV-1/]);
     await page
       .getByRole("combobox", { name: "Assignee", exact: true })
@@ -135,6 +153,66 @@ test("Tasks contributes the ranked queue and an existing agent’s goal", async 
     await expect(rows.first()).toBeVisible();
     await snapshot("tasks-queue-small");
     await page.setViewportSize({ width: 1440, height: 900 });
+    // The global first row (AAA-1) stays unchanged throughout.
+    const key = "DEV-1";
+    await rows.last().click();
+    const draft = page.getByLabel("Comment on DEV-1");
+    await draft.fill("Keep the selection while the queue changes.");
+    await draft.evaluate((node: HTMLTextAreaElement) =>
+      node.setSelectionRange(5, 18),
+    );
+    const status = page.getByRole("combobox", { name: "Task status" });
+    const first = await items.show({ key });
+    await items.update({ key, version: first.version, status: "waiting" });
+    await expect(status).toHaveValue("Waiting");
+    expect(watches.has("tasks.items.revision")).toBe(true);
+    const change = page.locator(".ledger-update");
+    await expect(change).toContainText(/DEV-1.*Open.*Waiting/);
+    const text = "The recovery log is ready for review.";
+    await items.comment({ key, text });
+    await expect(page.getByText(text, { exact: true })).toBeVisible();
+    const latest = await items.show({ key });
+    await items.update({ key, version: latest.version, importance: BigInt(0) });
+    await expect(rows).toHaveText([/DEV-1/, /DEV-2/]);
+    await expect(change).toContainText(/DEV-1.*Importance 2.*0/);
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveJSProperty("selectionStart", 5);
+    await expect(draft).toHaveJSProperty("selectionEnd", 18);
+    await snapshot("tasks-live");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await snapshot("tasks-live-detail");
+    await button("Back to queue").click();
+    await snapshot("tasks-live-mobile");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await rows.first().click();
+    await expect(draft).toHaveValue(
+      "Keep the selection while the queue changes.",
+    );
+    await expect(button("Post comment")).toBeEnabled();
+    await page.context().setOffline(true);
+    await expect(button("Post comment")).toBeDisabled();
+    await expect(page.locator(".ledger-live strong")).toHaveText("Offline");
+    await expect(draft).toBeEditable();
+    await draft.fill("Still drafting offline.");
+    const offline = await items.show({ key });
+    await items.done({ key, version: offline.version });
+    await expect(status).toHaveValue("Waiting");
+    await page.context().setOffline(false);
+    await expect(status).toHaveValue("Done", { timeout: 15000 });
+    await expect(page.locator(".ledger-live strong")).toHaveText("Live");
+    await expect(draft).toHaveValue("Still drafting offline.");
+    await expect(button("Post comment")).toBeEnabled();
+    expect((await items.comments({ key }))?.map((row) => row.text)).toEqual([
+      text,
+    ]);
+    await items.owners({ queue: "DEV", operation: "remove", agent });
+    await items.queueCreate({ queue: "OPS" });
+    await expect(page.getByText("OPS", { exact: true })).toBeVisible();
+    await page.getByText("Manage queues", { exact: true }).click();
+    await expect(
+      dialog.getByRole("checkbox", { name: agent }),
+    ).not.toBeChecked();
+    await button("Cancel").click();
     const openSettings = async () => {
       await page.goto(host.origin + "/w/default/threads");
       await page
@@ -153,6 +231,10 @@ test("Tasks contributes the ranked queue and an existing agent’s goal", async 
     await button("Reset goal").click();
     await expect(page.getByText(/Automatic selection/)).toBeVisible();
     expect((await items.goal({ agent })).pinned).toBeFalsy();
+    await items.pin({ agent, key: "DEV-2" });
+    await expect(page.getByText(/Pinned goal/)).toBeVisible();
+    await items.reset({ agent });
+    await expect(page.getByText(/Automatic selection/)).toBeVisible();
     server.module("disable", "tasks");
     await openSettings();
     await expect(link).toHaveCount(0);

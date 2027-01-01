@@ -44,9 +44,18 @@ Open an existing agent’s **Agent settings → Task goal** to pin an eligible
 task or reset automatic selection. Goal changes are saved separately from
 agent settings. A running iteration keeps its existing choice.
 
-The extension reads all pages and watches for task changes. Use **Refresh
-tasks** to reload queues and ownership after external changes. If a
-permissions update is interrupted, reopen the panel and verify each grant.
+**Live** means the workspace is listening for changes over WebSocket.
+An edit by another operator or agent refreshes the queue, owners and open
+discussion, even when the first row stays the same. The strip above the
+queue shows a recent change. Changes received together may appear in one
+refresh. The selected task stays open when its position changes.
+Agent settings use the same subscription to refresh the goal and candidates.
+
+While **Offline**, you can read the last available data and continue drafting
+a comment in this tab. Wait for synchronization before sending. Drafts are
+held in memory and disappear when you leave the workspace or reload the tab.
+If a write is unconfirmed, check the latest data before trying again.
+For interrupted permission updates, reopen the panel and verify each grant.
 Changing several grants is a sequence of individual operations.
 
 ## Give an agent work
