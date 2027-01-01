@@ -56,7 +56,7 @@ Review the whole image before assignment. Its servers run with your OS permissio
 Keep them together. On a managed Linux installation, [make install](docs/docs/development.mdx#install-from-main)
 fetches and deploys origin/main and restarts the running daemon. Use
 `make install PREFIX="$HOME/.local/tariboy-next"` for a separate local build.
-The repository version is `0.932.0`.
+The repository version is `0.933.0`.
 
 | Program | Role |
 | --- | --- |

@@ -33,6 +33,18 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.933.0
+
+[Tasks in Workbench](modules/tasks.mdx#workbench) now refreshes the queue,
+open discussion and agent goal choices when another operator or agent
+makes a change. Your selected task stays open if it moves in the queue.
+While **Offline**, you can keep drafting a comment in the same tab.
+Wait for **Live** and check the discussion before resending an unconfirmed
+comment. Reloading the tab discards drafts.
+
+Keep your 0.932.0 data. Install the matching Tasks package on the
+[UI Host](modules/ui.mdx) and each target server, then reload Workbench.
+
 ## Changes in 0.932.0
 
 The optional [Tasks module](modules/tasks.mdx#workbench) adds queues,
