@@ -1,0 +1,280 @@
+.tariboy .live-tasks {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: 54px minmax(0, 1fr) auto;
+  background: var(--live-paper);
+  color: var(--live-ink);
+  font: 14px/1.45 var(--live-font);
+  grid-template-columns: minmax(0, 1fr);
+  & .lt-head,
+  & .lt-controls,
+  & .lt-head [role="status"],
+  & .lt-discussion form div {
+    display: flex;
+    align-items: center;
+  }
+  & .lt-head {
+    padding: 0 24px;
+    gap: 10px;
+    border-bottom: 1px solid var(--live-line);
+    background: var(--live-paper);
+  }
+  & .lt-head > svg {
+    width: 24px;
+    height: 24px;
+  }
+  & .lt-head b {
+    font-size: 16px;
+    letter-spacing: -0.4px;
+  }
+  & .lt-head > span,
+  & .lt-head > strong {
+    padding-left: 15px;
+    margin-left: 6px;
+    border-left: 1px solid var(--live-line);
+  }
+  & .lt-head > span {
+    color: var(--live-muted);
+  }
+  & .lt-head [role="status"] {
+    margin-left: auto;
+    gap: 7px;
+    color: var(--tb-color-success);
+    font-weight: 550;
+    font-size: 13px;
+  }
+  & .lt-head [role="status"]:not([data-state="Live"]) {
+    color: #914509;
+  }
+
+  & .lt-info {
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--live-muted);
+    padding-left: 9px;
+  }
+  & .lt-head .lucide,
+  & .lt-controls svg,
+  & .lt-discussion svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+  & .lt-controls {
+    justify-content: center;
+    gap: 8px;
+    padding: 9px 16px;
+    border-top: 1px solid var(--live-line);
+    background: var(--live-wash);
+    color: var(--live-muted);
+    font-size: 13px;
+  }
+  & .lt-controls strong {
+    font-weight: 550;
+  }
+  & .lt-controls strong span {
+    font-weight: 400;
+  }
+  & .lt-controls output {
+    font: 12px var(--live-mono);
+    white-space: nowrap;
+    margin: 0 12px 0 4px;
+  }
+  & .lt-controls button,
+  & .lt-discussion button {
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--live-line);
+    background: var(--live-paper);
+    color: var(--live-ink);
+    font-weight: 550;
+    border-radius: 7px;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  & .lt-controls button.lt-next,
+  & .lt-discussion button {
+    background: var(--live-ink);
+    color: var(--live-paper);
+    border-color: transparent;
+  }
+  & .lt-controls button:enabled:hover,
+  & .lt-discussion button:enabled:hover {
+    background: var(--live-accent);
+    color: white;
+  }
+  & .lt-controls button:active:enabled,
+  & .lt-discussion button:active:enabled {
+    box-shadow: inset 0 0 0 2px var(--live-ink);
+  }
+  & .lt-controls button:disabled,
+  & .lt-discussion button:disabled {
+    background: var(--live-wash);
+    color: var(--live-muted);
+    opacity: 0.7;
+    cursor: default;
+  }
+  & .lt-discussion {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--live-line);
+    margin-top: 24px;
+    padding-top: 20px;
+    font-size: 14px;
+    min-width: 0;
+  }
+  & .lt-discussion h3 {
+    margin: 0 0 15px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  & .lt-note {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr);
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  & .lt-note > span {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--live-tint);
+    color: var(--live-accent);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  & .lt-note time {
+    font-size: 12px;
+    color: var(--live-muted);
+    margin-left: 10px;
+  }
+  & .lt-note p {
+    font-size: 14px;
+    line-height: 1.55;
+    margin: 4px 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  & .lt-discussion form {
+    margin-top: auto;
+  }
+  & .lt-discussion textarea {
+    display: block;
+    width: 100%;
+    resize: vertical;
+    min-height: 68px;
+    padding: 12px;
+    border: 1px solid var(--live-muted);
+    border-radius: 8px;
+    background: var(--live-paper);
+    line-height: 1.45;
+    font-size: 14px;
+  }
+  & .lt-discussion textarea::placeholder {
+    color: var(--live-muted);
+  }
+  & .lt-discussion form div {
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 13px;
+  }
+  & .lt-discussion form div span {
+    color: var(--live-muted);
+    font-size: 12px;
+  }
+  @media (max-width: 850px) {
+    & .lt-head {
+      padding: 0 16px;
+    }
+    & .lt-head > span,
+    & .lt-controls strong span {
+      display: none;
+    }
+  }
+  @media (max-width: 680px) {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    & .lt-head {
+      position: relative;
+      min-height: 68px;
+      padding: 8px 14px 30px;
+    }
+    & .lt-head > strong {
+      display: block;
+      margin-left: 0;
+      padding-left: 10px;
+    }
+
+    & .lt-info {
+      position: absolute;
+      left: 14px;
+      right: 4px;
+      bottom: 7px;
+      padding: 0;
+      font-size: 12px;
+    }
+    & .lt-controls {
+      gap: 4px;
+      padding: 7px 8px;
+      flex-wrap: wrap;
+    }
+    & .lt-controls button {
+      min-height: 44px;
+      padding: 0 8px;
+      font-size: 12px;
+      min-width: 44px;
+    }
+    & .lt-controls button:not([aria-label]) svg {
+      display: none;
+    }
+    & .lt-controls output {
+      margin: 0 4px 0 0;
+    }
+    & .lt-discussion textarea {
+      font-size: 16px;
+    }
+  }
+  @media (max-width: 404px) {
+    & .lt-controls strong {
+      font-size: 12px;
+    }
+    & .lt-controls button {
+      padding: 0 6px;
+    }
+    & .lt-controls {
+      gap: 3px;
+      padding-inline: 3px;
+    }
+    & .lt-controls output {
+      font-size: 11px;
+      letter-spacing: -0.5px;
+    }
+  }
+
+  @media (max-width: 355px) {
+    & .lt-controls {
+      display: grid;
+      grid-template-columns: 40px 44px 78px 84px 44px;
+      grid-template-rows: 22px 22px;
+      gap: 0 4px;
+      justify-content: center;
+      align-items: center;
+    }
+    & .lt-controls button {
+      grid-row: 1/3;
+      padding: 0 2px;
+    }
+    & .lt-controls strong,
+    & .lt-controls output {
+      grid-column: 1;
+      justify-self: center;
+      margin: 0;
+    }
+    & .lt-controls output {
+      grid-row: 2;
+    }
+  }
+}

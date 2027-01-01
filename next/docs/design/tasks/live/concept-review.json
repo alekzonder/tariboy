@@ -1,0 +1,14 @@
+{
+  "reviewScope": "Tasks · WebSocket updates",
+  "phase": "concept_review",
+  "selectedConcept": null,
+  "conceptApproved": false,
+  "designApproved": false,
+  "productionDevelopmentAllowed": false,
+  "designVersion": "0.1.0",
+  "approvedVersion": null,
+  "visualReviewCompleted": true,
+  "qaCompleted": true,
+  "baseRevision": "a555bdb3",
+  "previousScope": "docs/design/tasks/live/previous-status.json"
+}
