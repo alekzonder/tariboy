@@ -1,5 +1,10 @@
 import { useState, useLayoutEffect, useRef } from "react";
-import { useWatch, useWhileLoading, type ReadResult } from "@tariboy/ui-sdk";
+import {
+  diagnosticFields,
+  useWatch,
+  useWhileLoading,
+  type ReadResult,
+} from "@tariboy/ui-sdk";
 import {
   createTasksClient,
   version,
@@ -8,6 +13,7 @@ import {
 } from "@tariboy/tasks-client";
 import {
   ConnectionError,
+  RpcError,
   HttpError,
   type CallOptions,
   type RpcClient,
@@ -59,6 +65,10 @@ export function useRevision(serverId: string, online: boolean) {
 function transient(error: Error | null) {
   return (
     error instanceof ConnectionError ||
+    (error instanceof RpcError &&
+      (error.code === -32000 ||
+        (error.code === -32010 &&
+          diagnosticFields(error.data).Code === "tasks.internal_error"))) ||
     (error instanceof DOMException &&
       ["TimeoutError", "AbortError"].includes(error.name)) ||
     (error instanceof HttpError &&

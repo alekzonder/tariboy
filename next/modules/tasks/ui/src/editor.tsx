@@ -33,6 +33,7 @@ export function Editor({
   initialTitle,
   invalidTitle,
   saving,
+  retry,
 }: {
   task?: Task;
   parent?: Task;
@@ -47,6 +48,7 @@ export function Editor({
   initialTitle?: string;
   invalidTitle?: boolean;
   saving?: boolean;
+  retry?: () => void;
 }) {
   const title = useRef<HTMLInputElement>(null);
   const review = useRef<HTMLDivElement>(null);
@@ -136,7 +138,15 @@ export function Editor({
         aria-busy={saving}
       >
         {error && <ValidationMessage>{error}</ValidationMessage>}
-        <fieldset className="editor-fields" disabled={blocked}>
+        {retry && (
+          <ValidationMessage>
+            Couldn’t sync tasks.{" "}
+            <Button type="button" onClick={retry}>
+              Retry
+            </Button>
+          </ValidationMessage>
+        )}
+        <fieldset className="editor-fields" disabled={saving}>
           {parent && (
             <div className="editor-parent">
               Parent <strong>{parent.key}</strong> · {parent.title}
