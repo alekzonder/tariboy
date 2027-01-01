@@ -215,9 +215,12 @@ export function Workspace({
               : undefined;
   const active = Object.values(filter).filter(Boolean);
   function focus(selector: string) {
-    requestAnimationFrame(() =>
-      main.current?.querySelector<HTMLElement>(selector)?.focus(),
-    );
+    const origin = document.activeElement;
+    requestAnimationFrame(() => {
+      const current = document.activeElement;
+      if (current !== origin && current?.closest(".ledger-detail")) return;
+      main.current?.querySelector<HTMLElement>(selector)?.focus();
+    });
   }
   function launch(mode: Modal) {
     previous.current = (
