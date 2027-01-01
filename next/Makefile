@@ -29,6 +29,10 @@ ifeq ($(GITHUB_ACTIONS):$(GITHUB_REF),true:refs/tags/next-v$(shell cat scripts/r
 BUILD_CHANNEL ?= release
 endif
 BUILD_CHANNEL ?= dev
+# Release PRs verify the numeric version of the same binaries tested by smoke.
+ifneq ($(filter true:release/next-%,$(GITHUB_ACTIONS):$(value GITHUB_HEAD_REF)),)
+backend-check: BUILD_CHANNEL := release
+endif
 version_pkg := github.com/alekzonder/tariboy/next/internal/version
 build-core:
 	@case "$(BUILD_CHANNEL)" in source|release|dev) ;; *) exit 1 ;; esac
