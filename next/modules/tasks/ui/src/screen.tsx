@@ -82,7 +82,7 @@ export function TasksScreen() {
           <p>
             {server} ·{" "}
             {online
-              ? "Enable Tasks API 1.2 or later on this server."
+              ? "Enable Tasks API 1.3 or later on this server."
               : "Sign in to open Tasks."}
           </p>
         </div>
