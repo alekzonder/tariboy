@@ -105,10 +105,15 @@ test("Tasks contributes the ranked queue and an existing agent’s goal", async 
       ["Check the recovery logs", "2"],
       ["Reproduce a dropped connection", "1"],
     ]) {
-      // Start on the default queue, without an explicit user selection.
-      if (importance === "1") await page.reload();
-      await expect(button("New task")).toBeEnabled();
-      await button("New task").press("Enter");
+      if (importance === "1") {
+        // Exercise keyboard activation on the default queue after reload.
+        await page.reload();
+        await expect(button("New task")).toBeEnabled();
+        await button("New task").press("Enter");
+      } else {
+        // Queue creation can trigger another sync. Click waits for an enabled control.
+        await button("New task").click();
+      }
       await expect(dialog.getByLabel("Title")).toBeFocused();
       await dialog.getByLabel("Title").fill(title);
       await dialog.getByLabel("Importance").fill(importance);
