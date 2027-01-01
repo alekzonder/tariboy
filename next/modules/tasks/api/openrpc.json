@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "tasks",
-    "version": "1.2.0"
+    "version": "1.3.0"
   },
   "x-tariboy-apis": {
-    "tasks": "1.2.0"
+    "tasks": "1.3.0"
   },
   "methods": [
     {
@@ -370,6 +370,66 @@
       ]
     },
     {
+      "name": "tasks.items.dismiss",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "description": "Task key, e.g. DEV-42",
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "required": true,
+          "schema": {
+            "description": "Expected task version (ttasks fetches the latest if omitted)",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "waiting_for",
+          "required": true,
+          "schema": {
+            "description": "Reply recipient without @, e.g. bob, customer or agent:customer",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.Task"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
       "name": "tasks.items.done",
       "paramStructure": "by-name",
       "params": [
@@ -513,6 +573,14 @@
           "required": false,
           "schema": {
             "description": "open, in_progress, waiting, waiting_subtasks, done or cancelled",
+            "type": "string"
+          }
+        },
+        {
+          "name": "waiting_for",
+          "required": false,
+          "schema": {
+            "description": "Reply recipient without @, e.g. bob, customer or agent:customer",
             "type": "string"
           }
         }
@@ -754,6 +822,62 @@
           "required": true,
           "schema": {
             "description": "Queue prefix, e.g. DEV (1–32 characters, A–Z first, then A–Z or 0–9)",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.Queue"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.queue-mode",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "queue",
+          "required": true,
+          "schema": {
+            "description": "Queue prefix, e.g. DEV (1–32 characters, A–Z first, then A–Z or 0–9)",
+            "type": "string"
+          }
+        },
+        {
+          "name": "reply_mode",
+          "required": true,
+          "schema": {
+            "description": "How requests and replies affect task status",
+            "enum": [
+              "manual",
+              "semi",
+              "automatic"
+            ],
             "type": "string"
           }
         }
@@ -1137,12 +1261,37 @@
           },
           "prefix": {
             "type": "string"
+          },
+          "reply_mode": {
+            "type": "string"
           }
         },
         "required": [
+          "reply_mode",
           "prefix",
           "model",
           "owners"
+        ],
+        "type": "object"
+      },
+      "tasks.items.ReplyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "comment_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "created": {
+            "type": "string"
+          },
+          "recipient": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipient",
+          "comment_id",
+          "created"
         ],
         "type": "object"
       },
@@ -1196,6 +1345,15 @@
           "queue": {
             "type": "string"
           },
+          "reply_requests": {
+            "items": {
+              "$ref": "#/components/schemas/tasks.items.ReplyRequest"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "status": {
             "type": "string"
           },
@@ -1208,9 +1366,20 @@
           "version": {
             "format": "int64",
             "type": "integer"
+          },
+          "waiting_for": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
+          "waiting_for",
+          "reply_requests",
           "id",
           "key",
           "queue",

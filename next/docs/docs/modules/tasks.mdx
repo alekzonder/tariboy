@@ -30,7 +30,7 @@ accidental mode changes. Processes sharing an OS account still trust one another
 Build the Tasks module with Node.js 24 and the Go toolchain. Install and
 enable it on the [UI Host](ui.mdx) to serve the extension and on each
 server that owns tasks. Reload Workbench after changing installed extensions.
-The **Tasks** link is available with Tasks API 1.2. Select the target
+The **Tasks** link is available with Tasks API 1.3. Select the target
 server in the header when the workspace has more than one.
 
 Choose **Create queue** on an empty server or **Manage queues** in the sidebar.
@@ -100,14 +100,14 @@ Check queue names with `ttasks queues` and agent logins with
 diagnostics from stderr. A missing task and a hidden task both report
 `tasks.not_found`.
 
-Updates, assignments, moves and completion check the task version.
+Updates, assignments, moves, dismissals and completion check the task version.
 Use `--expected-version N` to protect edits based on an earlier view.
 Without this flag, `ttasks` fetches the latest version first. With
 `tariboy tasks`, pass `--expected-version N` explicitly. Direct RPC calls
 still use the `version` field.
 Use `--limit` (up to 100) and `--offset` on lists. Large rows can shorten a page to fit RPC. Advance
 the offset by the number returned until the page is empty. Filter tasks by
-`--queue`, `--assignee`, `--parent` and `--status`.
+`--queue`, `--assignee`, `--parent`, `--status` and `--waiting-for`.
 
 ## Discussion and access
 
@@ -159,6 +159,52 @@ for an agent with that login. Unknown names are reported. Put mentions outside c
 Self-mentions
 send nothing. Remove access at its source to revoke it. Previous letters
 remain in Mail. Deleting and recreating an agent gives it a new identity.
+
+## Waiting for replies
+
+Tasks API 1.3 tracks replies independently of status. A comment on a task
+clears the request for its author, then requests replies from everyone it
+mentions. If Alice replies and mentions Bob, the task stays paused for Bob.
+Reading or acknowledging Mail does not count as a reply.
+
+```sh
+ttasks list --status waiting --waiting-for customer
+ttasks --json show DEV-1
+ttasks dismiss DEV-1 bob
+ttasks queues
+ttasks queue-mode DEV automatic
+```
+
+Omit `--status` to include work still in progress. Filter by one recipient
+from `waiting_for`, without the @ sign. Use `customer` for the shared
+operator or `agent:customer` for the agent. An empty list means no explicit
+requests. Each entry in `reply_requests` gives the recipient, original
+`comment_id` and UTC `created` time. Further mentions keep that source
+until the recipient replies or a task editor dismisses the request.
+Dismissal leaves access intact and counts as a reply for status changes.
+Agents also need the `tasks.dismiss` tool. Pass the reviewed task version
+with `--expected-version` to avoid dismissing a newer request. On conflict,
+read the task again before deciding.
+
+Read `reply_mode` with `ttasks queues`. Only the customer can change it.
+
+| Queue mode | First outstanding request | Last reply or dismissal |
+| --- | --- | --- |
+| `manual` | Keep status | Keep status |
+| `semi` (default) | Keep status | Resume if paused with requests pending |
+| `automatic` | Pause work in `open` or `in_progress` | Resume if paused with requests pending |
+
+**Even comment-only participants can pause work by mentioning someone in
+automatic mode and resume work by replying in semi or automatic mode.**
+Changing status directly still requires edit access.
+
+Resuming restores the original `open` or `in_progress` status. Pausing without
+requests leaves the pause under manual control. Leaving `waiting` clears
+the saved status. A queue transfer or mode change keeps the current status
+and requests. The current mode applies to future replies. Losing comment
+access or removing an agent clears that request without resuming work.
+Closing clears all requests. Mentions on closed tasks still notify recipients.
+Upgrading starts with no requests from earlier comments.
 
 ## Selection and explicit status
 

@@ -110,6 +110,14 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 			}
 			continue
 		}
+		// ttasks can supply the version required by the provider.
+		versioned := false
+		for i, f := range b.Command.Fields {
+			if f.Key == "version" {
+				versioned = true
+				b.Command.Fields[i].Required = false
+			}
+		}
 		if help {
 			text := strings.ReplaceAll(b.Command.HelpFor("tariboy"), "tariboy tasks ", "ttasks ")
 			for line := range strings.SplitAfterSeq(text, "\n") {
@@ -128,12 +136,12 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 		if err := taskerr.CheckQueue(name, queue); err != nil {
 			return err
 		}
-		return execute(ctx, args, out, name, params, compact)
+		return execute(ctx, args, out, name, params, compact, versioned)
 	}
 	return taskerr.Invalid("Unknown command."+suggestion, "Run ttasks --help to list commands.")
 }
 
-func execute(ctx context.Context, args []string, out io.Writer, name string, params map[string]any, compact bool) error {
+func execute(ctx context.Context, args []string, out io.Writer, name string, params map[string]any, compact, versioned bool) error {
 	var client *observe.ToolClient
 	if slices.ContainsFunc(markers, func(k string) bool { _, set := os.LookupEnv(k); return set }) {
 		socket, token := os.Getenv("TARIBOY_TOOLS_SOCKET"), os.Getenv("TARIBOY_TOOLS_TOKEN")
@@ -143,7 +151,7 @@ func execute(ctx context.Context, args []string, out io.Writer, name string, par
 		client = observe.NewToolClient(socket, token)
 		defer client.Close()
 	}
-	if slices.Contains([]string{"update", "assign", "move", "done"}, name) && params["version"] == nil {
+	if versioned && params["version"] == nil {
 		v, err := version(ctx, client, params["key"].(string))
 		if err != nil {
 			return err

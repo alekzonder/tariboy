@@ -180,6 +180,8 @@ func TestTasksProvider(t *testing.T) {
 		{"create", `{"queue":"DEV","title":"private","parent":"DEV-3"}`, "tasks.not_found", "show"},
 		{"create", `{"queue":"DEV","title":"private","assignee":"missing"}`, "tasks.unknown_agent", "agent list"},
 		{"queue-create", `{"queue":"DEV"}`, "tasks.conflict", "queues"},
+		{"queue-mode", `{"queue":"DEV","reply_mode":"private"}`, "tasks.invalid_input", "queue-mode"},
+		{"dismiss", `{"key":"DEV-1","waiting_for":"bob"}`, "tasks.invalid_input", "dismiss"},
 		{"show", `{"key":"DEV-1"}`, "tasks.not_found", "list"},
 	} {
 		err := call(op, tc.action, tc.params, nil)
@@ -265,6 +267,23 @@ func TestTasksProvider(t *testing.T) {
 			t.Fatal(rows, err)
 		}
 	}
+	if err := call(op, "queue-mode", `{"queue":"OPS","reply_mode":"automatic"}`, &queue); err != nil || queue.ReplyMode != "automatic" {
+		t.Fatal(queue, err)
+	}
+	if err := call(bob, "comment", `{"key":"DEV-1","text":"@customer"}`, nil); err != nil {
+		t.Fatal(err)
+	}
+	var paused []store.Task
+	if err := call(op, "list", `{"status":"waiting","waiting_for":"customer"}`, &paused); err != nil || len(paused) != 1 || paused[0].Key != "DEV-1" || paused[0].Version != 3 {
+		t.Fatal(paused, err)
+	}
+	if err := call(op, "dismiss", `{"key":"DEV-1","waiting_for":"customer","version":2}`, nil); err == nil || err.Error() != "Task version conflict." {
+		t.Fatal("stale dismissal", err)
+	}
+	before = revision()
+	if err := call(op, "dismiss", `{"key":"DEV-1","waiting_for":"customer","version":3}`, &shown); err != nil || before == revision() || shown.Status != "open" || shown.WaitingFor == nil || len(shown.WaitingFor) != 0 {
+		t.Fatal(shown, err)
+	}
 	stale := bob
 	stale.Iteration = "old"
 	for _, tc := range []struct {
@@ -273,6 +292,7 @@ func TestTasksProvider(t *testing.T) {
 		want           error
 	}{
 		{bob, "revision", "{}", store.ErrForbidden},
+		{bob, "queue-mode", `{"queue":"OPS","reply_mode":"manual"}`, store.ErrForbidden},
 		{moduleproto.Caller{Kind: "module", Name: "relay"}, "revision", "{}", store.ErrForbidden},
 		{stale, "goal", "{}", store.ErrForbidden},
 		{bob, "goal", `{"agent":"alice"}`, store.ErrForbidden},

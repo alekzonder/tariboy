@@ -46,7 +46,7 @@ var (
 )
 
 func CheckQueue(action, value string) error {
-	if value == "" && action != "create" && action != "owners" && action != "queue-create" {
+	if value == "" && action != "create" && action != "owners" && action != "queue-create" && action != "queue-mode" {
 		return nil
 	}
 	if queue.MatchString(value) {

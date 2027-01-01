@@ -18,6 +18,7 @@
         "access",
         "comment",
         "comments",
+        "dismiss",
         "goal"
       ]
     }
@@ -32,6 +33,7 @@
       "methods": [
         "queues",
         "queue-create",
+        "queue-mode",
         "owners",
         "create",
         "list",
@@ -43,6 +45,7 @@
         "access",
         "comment",
         "comments",
+        "dismiss",
         "goal",
         "pin",
         "reset",
@@ -95,6 +98,39 @@
             "help": "Queue prefix, e.g. DEV (1–32 characters, A–Z first, then A–Z or 0–9)",
             "positional": true,
             "required": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "queue-mode",
+      "method": "items.queue-mode",
+      "command": {
+        "path": "tasks.queue-mode",
+        "summary": "Set queue reply mode (customer only)",
+        "description": "Manual leaves status unchanged. Semi (default) resumes a task paused with outstanding requests. Automatic also pauses open or in-progress tasks on the first request. Even comment-only participants can trigger these status changes.",
+        "model": "request",
+        "fields": [
+          {
+            "key": "queue",
+            "name": "queue",
+            "type": "string",
+            "help": "Queue prefix, e.g. DEV (1–32 characters, A–Z first, then A–Z or 0–9)",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "reply_mode",
+            "name": "reply-mode",
+            "type": "string",
+            "help": "How requests and replies affect task status",
+            "positional": true,
+            "required": true,
+            "enum": [
+              "manual",
+              "semi",
+              "automatic"
+            ]
           }
         ]
       }
@@ -239,6 +275,9 @@
               "field": "assignee"
             },
             {
+              "field": "waiting_for"
+            },
+            {
               "field": "title",
               "truncate": true
             }
@@ -271,6 +310,12 @@
             "name": "status",
             "type": "string",
             "help": "open, in_progress, waiting, waiting_subtasks, done or cancelled"
+          },
+          {
+            "key": "waiting_for",
+            "name": "waiting-for",
+            "type": "string",
+            "help": "Reply recipient without @, e.g. bob, customer or agent:customer"
           },
           {
             "key": "limit",
@@ -514,7 +559,7 @@
       "method": "items.comment",
       "command": {
         "path": "tasks.comment",
-        "summary": "Append a comment and notify @mentions",
+        "summary": "Reply and request answers from @mentions",
         "model": "request",
         "fields": [
           {
@@ -569,6 +614,40 @@
             "name": "offset",
             "type": "int",
             "help": "Skip this many results"
+          }
+        ]
+      }
+    },
+    {
+      "name": "dismiss",
+      "method": "items.dismiss",
+      "command": {
+        "path": "tasks.dismiss",
+        "summary": "Dismiss a reply request without revoking access",
+        "model": "request",
+        "fields": [
+          {
+            "key": "key",
+            "name": "key",
+            "type": "string",
+            "help": "Task key, e.g. DEV-42",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "waiting_for",
+            "name": "waiting-for",
+            "type": "string",
+            "help": "Reply recipient without @, e.g. bob, customer or agent:customer",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "version",
+            "name": "expected-version",
+            "type": "int64",
+            "help": "Expected task version (ttasks fetches the latest if omitted)",
+            "required": true
           }
         ]
       }
@@ -682,6 +761,10 @@
     {
       "name": "comments",
       "method": "items.comments"
+    },
+    {
+      "name": "dismiss",
+      "method": "items.dismiss"
     },
     {
       "name": "goal",

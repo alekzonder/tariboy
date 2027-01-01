@@ -28,7 +28,7 @@ func decode(action string, raw json.RawMessage) (store.Input, error) {
 			continue
 		}
 		if _, err := b.Command.ValidateParams(raw); err != nil {
-			return in, err
+			return in, taskerr.Invalid(err.Error(), "Run ttasks "+action+" --help for usage.")
 		}
 		return in, json.Unmarshal(raw, &in)
 	}
