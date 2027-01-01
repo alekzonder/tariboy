@@ -38,3 +38,11 @@
   color: var(--task-meta);
   font: var(--tb-text-label) var(--tb-font-mono);
 }
+.tariboy .tasks-demo .task-notes {
+  overflow: auto;
+  max-height: 34dvh;
+  scrollbar-width: thin;
+  &:focus-visible {
+    outline: 2px solid var(--tb-color-focus);
+  }
+}

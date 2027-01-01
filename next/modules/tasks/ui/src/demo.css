@@ -336,7 +336,7 @@
       margin: 0;
     }
   }
-  @container task-main (width < 900px) {
+  @container task-main (width < 700px) {
     .ledger-detail:has(.task-parent) {
       position: relative;
       .task-parent {

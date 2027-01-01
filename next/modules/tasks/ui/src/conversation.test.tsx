@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { Conversation } from "./conversation";
@@ -54,4 +54,31 @@ test("a failed post retains the draft and reports only confirmed outcomes", asyn
   await userEvent.click(screen.getByRole("button", { name: "Post comment" }));
   expect(setDraft).not.toHaveBeenCalled();
   expect(screen.queryByText("Comment posted.")).toBeNull();
+});
+
+test("incoming comments respect a reader away from the latest note", () => {
+  const note = { author: "bea", time: "12:00", text: "Need context" };
+  const { rerender } = render(<Conversation {...base} notes={[note]} />);
+  const feed = screen.getByRole("region", { name: "Comments" });
+  Object.defineProperties(feed, {
+    clientHeight: { value: 100 },
+    scrollHeight: { value: 400 },
+  });
+  feed.scrollTop = 25;
+  fireEvent.scroll(feed);
+  rerender(
+    <Conversation {...base} notes={[note, { ...note, text: "Follow-up" }]} />,
+  );
+  expect(feed.scrollTop).toBe(25);
+  const pane = feed.parentElement!.parentElement!;
+  pane.className = "ledger-detail";
+  feed.getBoundingClientRect = () => ({ bottom: 700 }) as DOMRect;
+  screen
+    .getByLabelText("Comment on DEV-42")
+    .closest("form")!.getBoundingClientRect = () => ({ top: 625 }) as DOMRect;
+  fireEvent.click(
+    screen.getByRole("button", { name: "Jump to latest comment" }),
+  );
+  expect(feed.scrollTop).toBe(400);
+  expect(pane.scrollTop).toBe(75);
 });

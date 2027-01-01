@@ -8,6 +8,7 @@ import {
 import { DataProvider, type DataHost } from "@tariboy/ui-sdk";
 import { afterEach, test, expect, vi } from "vitest";
 import { Workspace } from "./workspace";
+import { pages } from "./api";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -32,13 +33,50 @@ function setup(empty = false) {
     .mockResolvedValueOnce({})
     .mockRejectedValueOnce(Error("offline"));
   const rpc = { watch: async () => async () => {}, call };
+  const state = {
+    online: true,
+    revision: "a",
+    stale: false,
+    error: null as Error | null,
+    listError: null as Error | null,
+    rows: [] as {
+      key: string;
+      title: string;
+      queue: string;
+      priority: string;
+      status: string;
+      version: bigint;
+    }[],
+  };
   const host = {
     rpc: () => rpc,
-    useWatches: () => [
-      { data: empty ? null : [{ name: "alice" }, { name: "bea" }] },
-    ],
-    useRead: ({ method }: { method: string }) => ({
-      data: method.endsWith(".queues") ? queues : [],
+    useWatches: ({ method }: { method: string }) =>
+      method === "tasks.items.revision"
+        ? [
+            {
+              data: state.error ? undefined : { revision: state.revision },
+              stale: state.stale,
+              error: state.error,
+            },
+          ]
+        : [{ data: empty ? null : [{ name: "alice" }, { name: "bea" }] }],
+    useRead: (
+      { method }: { method: string },
+      { reload }: { reload: number },
+    ) => ({
+      error: method.endsWith(".list") ? state.listError : null,
+      data:
+        method.endsWith(".list") && state.listError
+          ? undefined
+          : method.endsWith(".queues")
+            ? queues
+            : method.endsWith(".list")
+              ? state.rows.map((row, i) =>
+                  i === 1 && reload
+                    ? { ...row, status: "waiting", version: 2n }
+                    : row,
+                )
+              : [],
     }),
   } as unknown as DataHost;
   const sidebar = document.createElement("div");
@@ -47,7 +85,7 @@ function setup(empty = false) {
       <Workspace
         server="Work"
         serverId="s"
-        online
+        online={state.online}
         sidebar={sidebar}
         picker={null}
       />
@@ -55,6 +93,7 @@ function setup(empty = false) {
   );
   const { rerender } = render(view());
   return {
+    state,
     queues,
     call,
     sidebar: within(sidebar),
@@ -108,4 +147,130 @@ test("an empty agent directory still allows unassigned tasks", () => {
     screen.getByRole<HTMLButtonElement>("button", { name: "New task" })
       .disabled,
   ).toBe(false);
+});
+
+test("a revision changes the second task without losing focus, selection or draft", () => {
+  const { state, refresh } = setup();
+  state.rows = ["DEV-1", "DEV-2"].map((key) => ({
+    key,
+    title: "Title " + key,
+    queue: "DEV",
+    priority: "P1",
+    status: "open",
+    version: 1n,
+  }));
+  refresh();
+  fireEvent.click(screen.getByText("Title DEV-2"));
+  const text = screen.getByLabelText<HTMLTextAreaElement>("Comment on DEV-2");
+  text.focus();
+  fireEvent.change(text, { target: { value: "still drafting" } });
+  text.setSelectionRange(2, 7);
+  state.revision = "b";
+  refresh();
+  expect(screen.getByLabelText<HTMLSelectElement>("Task status").value).toBe(
+    "Waiting",
+  );
+  expect(document.activeElement).toBe(text);
+  expect([text.selectionStart, text.selectionEnd, text.value]).toEqual([
+    2,
+    7,
+    "still drafting",
+  ]);
+  const post = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Post comment",
+  });
+  state.online = false;
+  refresh();
+  expect(screen.getByText("Offline")).toBeTruthy();
+  expect(text.readOnly).toBe(false);
+  expect(post.disabled).toBe(true);
+  state.online = true;
+  state.stale = true;
+  refresh();
+  expect(screen.getByText("Syncing")).toBeTruthy();
+  expect(post.disabled).toBe(true);
+  state.stale = false;
+  refresh();
+  expect(screen.getByText("Live")).toBeTruthy();
+  expect(post.disabled).toBe(false);
+  expect(text.value).toBe("still drafting");
+  state.error = Error("Access denied");
+  refresh();
+  expect(screen.queryByText("Title DEV-2")).toBeNull();
+  expect(text.isConnected).toBe(false);
+  state.online = false;
+  refresh();
+  expect(screen.queryByText("Title DEV-2")).toBeNull();
+  state.error = null;
+  state.online = true;
+  refresh();
+  fireEvent.click(screen.getByText("Title DEV-2"));
+  expect(
+    screen.getByLabelText<HTMLTextAreaElement>("Comment on DEV-2").value,
+  ).toBe("");
+});
+
+test("filter exits and moves leave the draft addressed to the original task", () => {
+  const { state, queues, sidebar, refresh } = setup();
+  state.rows = ["DEV-1", "DEV-2"].map((key) => ({
+    key,
+    title: "Title " + key,
+    queue: "DEV",
+    priority: "P1",
+    status: "open",
+    version: 1n,
+  }));
+  refresh();
+  fireEvent.click(sidebar.getByText("Open"));
+  fireEvent.click(screen.getByText("Title DEV-2"));
+  const text = screen.getByLabelText<HTMLTextAreaElement>("Comment on DEV-2");
+  fireEvent.change(text, { target: { value: "still drafting" } });
+  state.revision = "b";
+  refresh();
+  expect(screen.getByText(/no longer matches/)).toBeTruthy();
+  expect(text.isConnected).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Show in queue" }));
+  queues.push({ prefix: "OPS", owners: [] });
+  state.rows[1].queue = "OPS";
+  state.revision = "c";
+  refresh();
+  expect(screen.getByText(/moved to OPS/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show in queue" }));
+  expect(screen.getByLabelText("Comment on DEV-2")).toBe(text);
+  expect(text.value).toBe("still drafting");
+});
+
+test("a concurrent reorder between pages retains the draft through retry", async () => {
+  const { state, refresh, call } = setup();
+  state.rows = [
+    {
+      key: "DEV-1",
+      title: "Investigate",
+      queue: "DEV",
+      priority: "P1",
+      status: "open",
+      version: 1n,
+    },
+  ];
+  refresh();
+  fireEvent.click(screen.getByText("Investigate"));
+  const text = screen.getByLabelText<HTMLTextAreaElement>("Comment on DEV-1");
+  fireEvent.change(text, { target: { value: "still drafting" } });
+  await pages(
+    async ({ offset }) => (offset < 2 ? ["DEV-1"] : []),
+    (key) => key,
+  ).catch((error) => {
+    state.listError = error;
+  });
+  refresh();
+  expect(text.isConnected).toBe(true);
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Post comment" })
+      .disabled,
+  ).toBe(true);
+  state.listError = null;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(screen.getByLabelText("Comment on DEV-1")).toBe(text);
+  expect(text.value).toBe("still drafting");
+  expect(call).not.toHaveBeenCalled();
 });

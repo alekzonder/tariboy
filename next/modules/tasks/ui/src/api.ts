@@ -19,7 +19,10 @@ export async function pages<T>(
     for (const row of page) {
       const id = key(row);
       if (seen.has(id))
-        throw Error("Tasks changed during loading. Refresh and try again.");
+        throw new DOMException(
+          "Tasks changed during loading. Refresh and try again.",
+          "AbortError",
+        );
       seen.add(id);
       rows.push(row);
     }
@@ -102,6 +105,7 @@ export const discussion = {
   bind:
     (rpc: RpcClient) =>
     ({ key }: { key: string; reload: number }, options?: CallOptions) => {
+      if (!key) return Promise.resolve([]);
       const { comments } = createTasksClient(rpc).items;
       return pages(
         (page) => comments({ key, ...page }, options),
