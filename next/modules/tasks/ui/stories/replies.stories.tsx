@@ -24,6 +24,9 @@ function Example({ state = "ready" }: { state?: string }) {
   const [names, setNames] = useState(
     state === "empty" ? [] : ["alice", "customer"],
   );
+  const [status, setStatus] = useState(
+    state === "empty" ? "In progress" : "Waiting",
+  );
   const [filter, setFilter] = useState("");
   const disabled = state === "offline" || state === "loading";
   return (
@@ -49,57 +52,67 @@ function Example({ state = "ready" }: { state?: string }) {
         ) : filter && !names.includes(filter) ? (
           <p>No matching tasks.</p>
         ) : (
-          <article className="task-detail">
-            <div className="task-meta">
-              DEV-42{" "}
-              <Status
-                status={
-                  names.length || mode === "manual" ? "Waiting" : "In progress"
-                }
-              />
-            </div>
-            <h2>Prevent duplicate runs on reconnect</h2>
-            {!!names.length && (
-              <section>
-                <h3>Waiting for replies</h3>
-                {names.map((name) => (
-                  <div key={name} className="reply-row">
-                    <Avatar name={name} />
-                    <strong>@{name}</strong>
-                    <a href="#request-125">#125 · Jan 1, 12:30</a>
-                    <Button
-                      disabled={disabled}
-                      aria-label={"Dismiss request for " + name}
-                      onClick={() => setNames(names.filter((n) => n !== name))}
-                    >
-                      Dismiss
-                    </Button>
-                  </div>
-                ))}
-              </section>
-            )}
-            {state === "error" && (
-              <p role="alert">
-                Task changed. Review the latest requests before dismissing.
-              </p>
-            )}
-            {state === "offline" && (
-              <p role="status">Offline · Waiting for synchronization</p>
-            )}
-            <section>
-              <h3>Discussion</h3>
-              <div className="task-note" id="request-125" tabIndex={-1}>
-                <Avatar name="mira" />
-                <div>
-                  <strong>mira</strong> <time>Jan 1, 12:30</time>
-                  <p>
-                    @alice Can you check the retry? @customer What timeout
-                    should we use?
-                  </p>
-                </div>
+          <div>
+            <div className="reply-summary">
+              <div>
+                <strong>DEV-42 · Prevent duplicate runs on reconnect</strong>
+                {!!names.length && (
+                  <div>Waiting for {names.map((n) => "@" + n).join(", ")}</div>
+                )}
               </div>
-            </section>
-          </article>
+              <Status status={status} />
+            </div>
+            <article className="task-detail">
+              <div className="task-meta">
+                DEV-42 <Status status={status} />
+              </div>
+              <h2>Prevent duplicate runs on reconnect</h2>
+              {!!names.length && (
+                <section>
+                  <h3>Waiting for replies</h3>
+                  {names.map((name) => (
+                    <div key={name} className="reply-row">
+                      <Avatar name={name} />
+                      <strong>@{name}</strong>
+                      <a href="#request-125">#125 · Jan 1, 12:30</a>
+                      <Button
+                        disabled={disabled}
+                        aria-label={"Dismiss request for " + name}
+                        onClick={() => {
+                          setNames(names.filter((n) => n !== name));
+                          if (names.length === 1 && mode !== "manual")
+                            setStatus("In progress");
+                        }}
+                      >
+                        Dismiss
+                      </Button>
+                    </div>
+                  ))}
+                </section>
+              )}
+              {state === "error" && (
+                <p role="alert">
+                  Task changed. Review the latest requests before dismissing.
+                </p>
+              )}
+              {state === "offline" && (
+                <p role="status">Offline · Waiting for synchronization</p>
+              )}
+              <section>
+                <h3>Discussion</h3>
+                <div className="task-note" id="request-125" tabIndex={-1}>
+                  <Avatar name="mira" />
+                  <div>
+                    <strong>mira</strong> <time>Jan 1, 12:30</time>
+                    <p>
+                      @alice Can you check the retry? @customer What timeout
+                      should we use?
+                    </p>
+                  </div>
+                </div>
+              </section>
+            </article>
+          </div>
         )}
         <section className="reply-mode">
           <h3>Manage queues · DEV</h3>
