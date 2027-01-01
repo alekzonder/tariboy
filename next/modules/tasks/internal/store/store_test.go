@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -157,13 +159,14 @@ func seedLegacy(t *testing.T, db *sql.DB) {
 	}
 }
 
-func TestReplyUpgrade(t *testing.T) {
+func legacyStore(t *testing.T) (*sql.DB, string) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "tasks.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	files := fstest.MapFS{}
 	for _, name := range []string{"00001_initial.sql", "00002_importance.sql"} {
 		data, err := migrations.ReadFile("migrations/sqlite/" + name)
@@ -176,6 +179,11 @@ func TestReplyUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedLegacy(t, db)
+	return db, path
+}
+
+func TestReplyUpgrade(t *testing.T) {
+	db, path := legacyStore(t)
 	db.Close()
 	s := openDB(t, path)
 	task := show(t, s, customer, "DEV-1")
@@ -194,5 +202,57 @@ func TestReplyUpgrade(t *testing.T) {
 	run(t, s, alice, "comment", Input{Key: task.Key, Text: "ok"})
 	if got := show(t, s, customer, task.Key); got.Status != "open" {
 		t.Fatal(got)
+	}
+}
+
+func TestReplyLegacySize(t *testing.T) {
+	db, path := legacyStore(t)
+	const old = `{"id":2,"key":"DEV-2","queue":"DEV","parent":"","title":"task","description":"","assignee":"","author":"customer","access":["bob"],"status":"open","category":"open","level":"write","priority":"P2","importance":1,"version":1,"created":"b","updated":"2027-01-01T00:00:00.000000000Z"}`
+	description := strings.Repeat("x", pageBytes-256-len(old))
+	if _, err := db.Exec("UPDATE tasks SET description=?,updated='2027-01-01T00:00:00.000000000Z' WHERE key='DEV-2'", description); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO access VALUES ('DEV-2','bob','id-bob')"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s := openDB(t, path)
+	if task := show(t, s, customer, "DEV-2"); task.Description != description {
+		t.Fatal("description truncated")
+	}
+	if rows := run(t, s, bob, "list", Input{}).([]Task); len(rows) != 1 || rows[0].Description != description {
+		t.Fatal("legacy task not listed")
+	}
+	run(t, s, customer, "update", Input{Key: "DEV-2", Version: 1, Status: "in_progress"})
+	if task := show(t, s, bob, "DEV-2"); task.Status != "in_progress" {
+		t.Fatal(task.Status)
+	}
+}
+
+func TestReplyLegacyReplay(t *testing.T) {
+	db, path := legacyStore(t)
+	inputs := map[string]Input{
+		"create": {Queue: "DEV", Title: "task", RequestID: "first"},
+		"access": {Key: "DEV-1", Operation: "add", Agent: "alice", RequestID: "grant"},
+	}
+	for action, in := range inputs {
+		body, err := json.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(body), "waiting_for") || strings.Contains(string(body), "reply_mode") {
+			t.Fatal(string(body))
+		}
+		if _, err = db.Exec(`INSERT INTO requests VALUES('',?,?, '{"key":"DEV-1","version":1}')`, in.RequestID, action+":"+string(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	s := openDB(t, path)
+	for action, in := range inputs {
+		task := run(t, s, customer, action, in).(Task)
+		if task.Key != "DEV-1" || task.WaitingFor == nil || task.ReplyRequests == nil {
+			t.Fatal(task)
+		}
 	}
 }

@@ -137,7 +137,7 @@ func (q *transaction) comment(task Task, in Input, mentions []Actor) (Comment, e
 		if err != nil {
 			return c, err
 		}
-		if _, err = encodeResult(task); err != nil {
+		if _, err = encodeResult(task, writeReserve); err != nil {
 			return c, err
 		}
 	}
