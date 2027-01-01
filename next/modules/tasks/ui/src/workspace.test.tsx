@@ -382,3 +382,20 @@ test("Back keeps a row beyond the first page rendered and focused", async () => 
   expect(row?.isConnected).toBe(true);
   await waitFor(() => expect(document.activeElement === row).toBe(true));
 });
+
+test("opening a task never steals focus back from a fast typist", () => {
+  const { state, refresh } = setup();
+  state.rows = [sample(1)];
+  refresh();
+  let focus: FrameRequestCallback | undefined;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    focus = callback;
+    return 1;
+  });
+  fireEvent.click(screen.getByText("Task 1"));
+  const draft = screen.getByLabelText<HTMLTextAreaElement>("Comment on DEV-1");
+  draft.focus();
+  fireEvent.change(draft, { target: { value: "typing" } });
+  focus!(0);
+  expect(document.activeElement === draft).toBe(true);
+});
