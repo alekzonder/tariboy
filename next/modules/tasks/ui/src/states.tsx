@@ -160,7 +160,7 @@ export const notices = {
   ],
   incompatible: [
     "Tasks needs an update",
-    "Enable Tasks API 1.2 or later to open this workspace.",
+    "Enable Tasks API 1.3 or later to open this workspace.",
     "Check again",
   ],
   noQueues: [
