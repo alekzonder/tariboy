@@ -94,22 +94,35 @@ func (s *Store) Do(ctx context.Context, actor Actor, action string, in Input) (a
 			return nil, err
 		}
 	}
-	if err = q.record(in.RequestID, body, result); err != nil {
+	if err = q.record(action, in, body, result); err != nil {
 		return nil, err
 	}
 	return result, tx.Commit()
 }
 
-func (q *transaction) record(id, body string, result any) error {
+func (q *transaction) record(action string, in Input, body string, result any) error {
 	switch result.(type) {
 	case []Queue, []Task, []Comment:
 		return nil // fitPage already measured the encoded rows.
 	}
-	data, err := encodeResult(result)
+	reserve := writeReserve
+	switch action {
+	case "show":
+		reserve = readReserve
+	case "update", "done", "move", "assign", "dismiss":
+		if in.Description == nil && in.Title == "" {
+			reserve = editReserve
+		}
+	case "access":
+		if in.Operation == "remove" {
+			reserve = editReserve
+		}
+	}
+	data, err := encodeResult(result, reserve)
 	if err != nil || body == "" {
 		return err
 	}
-	_, err = q.Insert("requests").Prepared(true).Rows(goqu.Record{"actor": q.actor.Instance, "request_id": id, "result": string(data), "body": body}).Executor().ExecContext(q.ctx)
+	_, err = q.Insert("requests").Prepared(true).Rows(goqu.Record{"actor": q.actor.Instance, "request_id": in.RequestID, "result": string(data), "body": body}).Executor().ExecContext(q.ctx)
 	return err
 }
 

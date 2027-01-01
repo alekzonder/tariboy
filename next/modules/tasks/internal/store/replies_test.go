@@ -234,7 +234,7 @@ func TestReplyMoveRevokesInheritedAccess(t *testing.T) {
 func TestReplySizeRollback(t *testing.T) {
 	s := setup(t)
 	task := create(t, s, "", "")
-	data, err := encodeResult(task)
+	data, err := encodeResult(task, writeReserve)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,4 +245,21 @@ func TestReplySizeRollback(t *testing.T) {
 	if got := show(t, s, customer, task.Key); got.Version != 2 || len(got.WaitingFor) != 0 {
 		t.Fatal(got.Version, got.WaitingFor)
 	}
+}
+
+func TestReplyReadLongerLevel(t *testing.T) {
+	s := setup(t)
+	task := create(t, s, "", "")
+	task = run(t, s, customer, "access", Input{Key: task.Key, Operation: "add", Agent: "bob"}).(Task)
+	data, err := encodeResult(task, writeReserve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	description := strings.Repeat("x", pageBytes-256-len(data))
+	run(t, s, customer, "update", Input{Key: task.Key, Version: task.Version, Description: &description})
+	if got := show(t, s, bob, task.Key); got.Level != "comment" || got.Description != description {
+		t.Fatal(got.Level)
+	}
+	description += "x"
+	denied(t, s, customer, "update", Input{Key: task.Key, Version: task.Version + 1, Description: &description}, rpckit.ErrTooLarge)
 }
