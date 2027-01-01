@@ -103,6 +103,10 @@ locked install across nested builds. Backend also builds the Echo and Library ex
 | Frontend | make frontend-check | Imports, unit and component tests, types, format, lint and production export |
 | Visual | make visual-check | Storybook, axe, Playground, Threads, UI Host, independent UI packages in Chromium and release verification |
 
+On `release/next-*` pull requests, Backend builds Core with
+`BUILD_CHANNEL=release` before checking both CLI version commands against
+`scripts/release-version.txt`. It also verifies the published Core dependencies.
+
 Backend also runs Go race checks on RPC, transport, harnesses and session
 flows in Actions. The SDK browser check exercises 16 watches, 32 simultaneous
 RPC calls and a 1 MiB frame limit. It verifies that every watch still updates
