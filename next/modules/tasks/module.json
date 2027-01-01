@@ -45,14 +45,16 @@
         "comments",
         "goal",
         "pin",
-        "reset"
+        "reset",
+        "revision"
       ]
     }
   ],
   "events": [
     "created",
     "updated",
-    "commented"
+    "commented",
+    "changed"
   ],
   "commands": [
     {

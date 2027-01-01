@@ -14,12 +14,20 @@ import (
 	"github.com/alekzonder/tariboy/next/modules/tasks/internal/cli"
 	"github.com/alekzonder/tariboy/next/modules/tasks/internal/store"
 	"github.com/alekzonder/tariboy/next/modules/tasks/internal/taskerr"
+	"github.com/google/uuid"
 )
 
 type server struct {
 	*store.Store
-	mu      sync.Mutex // Order task mutations with selection and final delivery permission checks.
-	changed chan struct{}
+	mu       sync.Mutex // Order task mutations with selection and final delivery permission checks.
+	changed  chan struct{}
+	revision string
+	dirty    bool
+}
+
+func (s *server) invalidate() {
+	s.revision = uuid.NewString()
+	s.dirty = true
 }
 
 var manifest = cli.Manifest()
@@ -31,7 +39,7 @@ func main() {
 }
 
 func serve() error {
-	s := &server{changed: make(chan struct{}, 1)}
+	s := &server{revision: uuid.NewString(), changed: make(chan struct{}, 1)}
 	var reg rpckit.Registry
 	contract, err := s.registerServices(&reg)
 	if err != nil {

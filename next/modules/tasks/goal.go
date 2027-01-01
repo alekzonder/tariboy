@@ -105,7 +105,7 @@ func (g *goalState) ready(snap moduleproto.AgentSnapshot, action string) bool {
 	return true
 }
 
-func goal(ctx context.Context, s *store.Store, client moduleproto.Client, snap moduleproto.AgentSnapshot, action, key, iteration string) (goalView, error) {
+func (s *server) goal(ctx context.Context, client moduleproto.Client, snap moduleproto.AgentSnapshot, action, key, iteration string) (goalView, error) {
 	a := store.Actor{Name: snap.Name, Instance: snap.Instance}
 	var g goalState
 	data, err := s.Goal(ctx, a)
@@ -115,8 +115,8 @@ func goal(ctx context.Context, s *store.Store, client moduleproto.Client, snap m
 	if err = json.Unmarshal([]byte(data), &g); err != nil {
 		return goalView{}, err
 	}
-	before := g
 	g.Agent = a.Name
+	before := g
 	save := func() error {
 		if before == g {
 			return nil
@@ -125,7 +125,17 @@ func goal(ctx context.Context, s *store.Store, client moduleproto.Client, snap m
 		if err != nil {
 			return err
 		}
-		return s.SaveGoal(ctx, a, string(raw))
+		if err := s.SaveGoal(ctx, a, string(raw)); err != nil {
+			return err
+		}
+		if before.goalView != g.goalView {
+			s.invalidate()
+			if action == "goal" {
+				s.wake()
+			}
+		}
+		before = g
+		return nil
 	}
 	tasks, err := s.Candidates(ctx, a)
 	if err != nil {

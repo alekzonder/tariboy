@@ -34,7 +34,7 @@ func arg(key, help string) commandkit.Field {
 func Manifest() moduleproto.Manifest {
 	m := moduleproto.Manifest{Name: "tasks", Version: "1.0", Protocol: moduleproto.Protocol, Binary: "tariboy-module-tasks", CallerContext: true,
 		Assets: map[string]string{"ui": "assets/ui"},
-		Events: []string{"created", "updated", "commented"},
+		Events: []string{"created", "updated", "commented", "changed"},
 		Permissions: moduleproto.Permissions{
 			Methods:       []string{"core.agent.snapshot", "core.mail.send", "core.mail.list", "core.event.publish"},
 			Subscriptions: []string{"core.agent.created", "core.agent.updated", "core.agent.removed", "core.agent.started", "core.agent.stopped", "core.iteration.finished"},
@@ -98,6 +98,7 @@ func Manifest() moduleproto.Manifest {
 	bind("goal", "Read current goal (operator supplies login)", who)
 	bind("pin", "Pin an assigned task", agent, key)
 	bind("reset", "Resume automatic selection", agent)
+	service.Methods = append(service.Methods, "revision")
 	m.Services = []moduleproto.Service{service}
 	m.Programs = []moduleproto.Program{program}
 	return m

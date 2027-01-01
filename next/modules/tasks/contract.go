@@ -13,8 +13,33 @@ import (
 	"github.com/alekzonder/tariboy/next/modules/tasks/internal/store"
 )
 
+type revisionView struct {
+	Revision string `json:"revision"`
+}
+
+func (s *server) readRevision(_ context.Context, call moduleproto.Invocation) (revisionView, error) {
+	a, err := actor(call.Caller)
+	if err != nil || !a.Operator {
+		return revisionView{}, publicError("revision", store.ErrForbidden)
+	}
+	var params map[string]json.RawMessage
+	if json.Unmarshal(call.Params, &params) != nil || params == nil || len(params) != 0 {
+		return revisionView{}, &rpckit.Error{Code: -32602, Message: "expected an empty object"}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return revisionView{Revision: s.revision}, nil
+}
+
 func (s *server) registerServices(reg *rpckit.Registry) (moduleproto.Contract, error) {
-	params := map[string]json.RawMessage{}
+	if err := rpckit.Register(reg, "items.revision", s.readRevision); err != nil {
+		return moduleproto.Contract{}, err
+	}
+	empty, err := parameterSchema(nil)
+	if err != nil {
+		return moduleproto.Contract{}, err
+	}
+	params := map[string]json.RawMessage{"items.revision": empty}
 	for _, b := range manifest.Commands {
 		if err := s.registerAction(reg, b); err != nil {
 			return moduleproto.Contract{}, err
@@ -29,11 +54,14 @@ func (s *server) registerServices(reg *rpckit.Registry) (moduleproto.Contract, e
 	// The private channel wraps each public command in an authenticated Invocation.
 	for i, m := range methods {
 		methods[i].Params = params[m.Name]
+		if m.Name == "items.revision" {
+			methods[i].Watch = &rpckit.Watch{Events: []string{"tasks.changed"}}
+		}
 		if m.Name == "items.list" || m.Name == "items.show" {
 			methods[i].Watch = &rpckit.Watch{Events: []string{"tasks.created", "tasks.updated", "tasks.commented"}}
 		}
 	}
-	return moduleproto.NewContract(manifest, "1.1.0", methods)
+	return moduleproto.NewContract(manifest, "1.2.0", methods)
 }
 
 func (s *server) registerAction(reg *rpckit.Registry, b moduleproto.Binding) error {

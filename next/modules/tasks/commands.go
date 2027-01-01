@@ -78,7 +78,7 @@ func (s *server) invoke(ctx context.Context, action string, call moduleproto.Inv
 		if !a.Operator && (snap.Instance != a.Instance || !snap.Active || snap.LatestID != call.Caller.Iteration) {
 			return nil, store.ErrForbidden
 		}
-		result, err = goal(ctx, s.Store, client, snap, action, in.Key, call.Caller.Iteration)
+		result, err = s.goal(ctx, client, snap, action, in.Key, call.Caller.Iteration)
 		if err != nil {
 			return nil, err
 		}
@@ -86,6 +86,9 @@ func (s *server) invoke(ctx context.Context, action string, call moduleproto.Inv
 		return s.Do(ctx, a, action, in)
 	default:
 		result, err = s.Do(ctx, a, action, in)
+		if err == nil {
+			s.invalidate()
+		}
 	}
 	if err == nil && action != "goal" {
 		s.wake()

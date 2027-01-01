@@ -36,6 +36,9 @@ func (s *server) run(ctx context.Context, client moduleproto.Client) {
 		if err := s.reconcile(ctx, client, action); err != nil && ctx.Err() == nil {
 			log.Printf("task reconciliation: %v", err)
 		}
+		if err := s.publishRevision(ctx, client); err != nil {
+			log.Printf("retry task invalidation: %v", err)
+		}
 		pending, err := s.Pending(ctx)
 		if err != nil {
 			log.Printf("read task outbox: %v", err)
@@ -64,6 +67,24 @@ func (s *server) run(ctx context.Context, client moduleproto.Client) {
 	}
 }
 
+func (s *server) publishRevision(ctx context.Context, client moduleproto.Client) error {
+	s.mu.Lock()
+	if !s.dirty {
+		s.mu.Unlock()
+		return nil
+	}
+	revision := s.revision
+	s.mu.Unlock()
+	if err := client.Call(ctx, "core.event.publish", map[string]string{"name": "changed"}, nil); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	// A write during publication still needs its own notification.
+	s.dirty = s.revision != revision
+	s.mu.Unlock()
+	return nil
+}
+
 func (s *server) reconcile(ctx context.Context, client moduleproto.Client, action string) error {
 	agents, err := s.Agents(ctx)
 	if err != nil {
@@ -78,8 +99,11 @@ func (s *server) reconcile(ctx context.Context, client moduleproto.Client, actio
 		snap, err := snapshot(ctx, client, a.Name)
 		if errors.Is(err, store.ErrUnknownAgent) || err == nil && snap.Instance != a.Instance {
 			err = s.Remove(ctx, a)
+			if err == nil {
+				s.invalidate()
+			}
 		} else if err == nil {
-			_, err = goal(ctx, s.Store, client, snap, action, "", "")
+			_, err = s.goal(ctx, client, snap, action, "", "")
 		}
 		s.mu.Unlock()
 		if err != nil && first == nil {
