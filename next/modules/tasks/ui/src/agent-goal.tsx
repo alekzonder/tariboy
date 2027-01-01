@@ -9,6 +9,7 @@ import {
   useQuery,
   useSlotContext,
 } from "@tariboy/ui-sdk";
+import { useRevision, useSnapshot, useHidden } from "./live";
 import { taskList } from "./api";
 import { TaskGoal } from "./task-goal";
 
@@ -34,21 +35,46 @@ const reset = {
 export function AgentGoal() {
   const { agent, serverId } = useSlotContext("agent.settings.sections");
   const available = useApiAvailable({ serverId, api: "tasks", version });
-  return available ? <GoalSection agent={agent} serverId={serverId} /> : null;
+  const { profileId } = useConnection(serverId);
+  return available ? (
+    <GoalSection
+      key={JSON.stringify([serverId, profileId, agent])}
+      agent={agent}
+      serverId={serverId}
+    />
+  ) : null;
 }
 
 function GoalSection({ agent, serverId }: { agent: string; serverId: string }) {
-  const [reload, refresh] = useState(0);
   const [unconfirmed, warn] = useState(false);
   const writing = useRef(false);
   const { status } = useConnection(serverId);
+  const online = status === "connected";
+  const { reload, refresh, ready, error, restart } = useRevision(
+    serverId,
+    online,
+  );
   const current = useQuery(goal, { agent, reload }, { serverId });
   const tasks = useQuery(taskList, { assignee: agent, reload }, { serverId });
+  const snapshot = useSnapshot(agent, current, online);
+  const rows = useSnapshot(agent, tasks, online);
   const pinGoal = useMutation(pin, { serverId });
   const resetGoal = useMutation(reset, { serverId });
   const pending = pinGoal.isPending || resetGoal.isPending;
   const busy =
-    pending || status !== "connected" || current.stale || tasks.stale;
+    pending ||
+    !ready ||
+    !current.data ||
+    !tasks.data ||
+    current.stale ||
+    tasks.stale;
+  const hidden = useHidden(
+    online,
+    ready && !!current.data && !!tasks.data,
+    error,
+    current.error,
+    tasks.error,
+  );
   async function change(key?: string) {
     if (busy || writing.current) return;
     writing.current = true;
@@ -60,13 +86,13 @@ function GoalSection({ agent, serverId }: { agent: string; serverId: string }) {
       warn(true);
     } finally {
       writing.current = false;
-      refresh((n) => n + 1);
+      refresh();
     }
   }
 
   if (
-    current.error ||
-    tasks.error ||
+    hidden ||
+    (online && (error || current.error || tasks.error)) ||
     (current.data && current.data.agent !== agent)
   )
     return (
@@ -75,22 +101,24 @@ function GoalSection({ agent, serverId }: { agent: string; serverId: string }) {
         <Button
           type="button"
           disabled={status !== "connected" || pending}
-          onClick={() => refresh((n) => n + 1)}
+          onClick={() => {
+            if (error) restart();
+            refresh();
+          }}
         >
           Retry
         </Button>
       </ValidationMessage>
     );
-  if (!current.data || !tasks.data)
-    return <Skeleton label="Loading task goal…" />;
+  if (!snapshot || !rows) return <Skeleton label="Loading task goal…" />;
   return (
     <>
       <TaskGoal
         agent={agent}
-        rows={tasks.data}
-        current={current.data.key}
-        pinned={current.data.pinned}
-        paused={!!current.data.paused}
+        rows={rows}
+        current={snapshot.key}
+        pinned={snapshot.pinned}
+        paused={!!snapshot.paused}
         busy={busy}
         onPin={(key) => void change(key)}
         onReset={() => void change()}

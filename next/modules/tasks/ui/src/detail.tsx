@@ -4,6 +4,7 @@ import { ArrowUpLeft, ChevronRight } from "lucide-react";
 import { Avatar, Status, assignees, type Task } from "./data";
 export function Detail({
   task,
+  position,
   agents,
   children,
   controls,
@@ -16,6 +17,7 @@ export function Detail({
   message,
 }: {
   task: Task;
+  position?: string;
   agents: string[];
   children: Task[];
   controls?: ReactNode;
@@ -40,31 +42,46 @@ export function Detail({
       )}
       <div className="task-meta">
         <span className="detail-key">{task.key}</span>
-        <b>{task.priority}</b>
-        {controls ?? <Status status={task.status} />} {actions}
+        <span className="detail-position">{position}</span>
+        {actions}
       </div>
       <h2 tabIndex={-1}>{task.title}</h2>
       <div className="task-responsible">
-        <span>Assignee</span>
-        <label>
-          <Avatar name={task.assignee} />
-          <Select
-            aria-label="Assignee"
-            disabled={disabled}
-            value={task.assignee}
-            options={assignees(agents, task.assignee)}
-            onChange={(event) => assign(event.target.value)}
-          />
-        </label>
-
-        <span className="detail-importance">
-          Importance {task.importance ?? 0}
-        </span>
+        <div>Status{controls ?? <Status status={task.status} />}</div>
+        <div>
+          Priority
+          <span>
+            <b className="ledger-priority" data-rank={task.priority}>
+              {task.priority}
+            </b>
+          </span>
+        </div>
+        <div>
+          Importance<span>{task.importance ?? 0}</span>
+        </div>
+        <div>
+          Assignee
+          <label>
+            <Avatar name={task.assignee} />
+            <Select
+              aria-label="Assignee"
+              disabled={disabled}
+              value={task.assignee}
+              options={assignees(agents, task.assignee)}
+              onChange={(event) => assign(event.target.value)}
+            />
+          </label>
+        </div>
       </div>
       <div className="task-feedback" role="status">
         {message}
       </div>
-      {task.description && <p>{task.description}</p>}
+      {task.description && (
+        <section>
+          <h3>Description</h3>
+          <p>{task.description}</p>
+        </section>
+      )}
       {(add || children.length > 0) && (
         <section>
           <h3>

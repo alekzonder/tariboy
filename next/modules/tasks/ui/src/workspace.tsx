@@ -1,12 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useMemo, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button, Disclosure, ListItem } from "@tariboy/design-system";
-import {
-  useQuery,
-  useWatch,
-  useRpcClient,
-  useWhileLoading,
-} from "@tariboy/ui-sdk";
+import { useQuery, useWatch, useRpcClient } from "@tariboy/ui-sdk";
 import {
   createTasksClient,
   type SchemaTasksItemsTask as Row,
@@ -29,6 +24,7 @@ import {
   statusLabel,
   taskList,
 } from "./api";
+import { useRevision, useSnapshot, useHidden, useLatestChange } from "./live";
 import { Status, type Task } from "./data";
 import { Detail } from "./detail";
 import { Ledger } from "./layouts";
@@ -64,36 +60,6 @@ function matches(t: Task, f: Filters) {
   );
 }
 
-function Discussion({
-  serverId,
-  taskKey,
-  reload,
-  ...props
-}: { serverId: string; taskKey: string; reload: number } & Omit<
-  React.ComponentProps<typeof Conversation>,
-  "taskKey" | "notes"
->) {
-  const comments = useQuery(discussion, { key: taskKey, reload }, { serverId });
-  const entries = useWhileLoading(taskKey, comments.data, comments.isLoading);
-  return (
-    <>
-      {comments.error && (
-        <p role="alert">Couldn’t load the discussion. Refresh the queue.</p>
-      )}
-      <Conversation
-        {...props}
-        taskKey={taskKey}
-        disabled={props.disabled || !comments.data || comments.stale === true}
-        notes={(entries ?? []).map(({ author, created, text }) => ({
-          author,
-          time: new Date(created).toLocaleString(),
-          text,
-        }))}
-      />
-    </>
-  );
-}
-
 export function Workspace({
   serverId,
   server,
@@ -103,42 +69,28 @@ export function Workspace({
 }: Props) {
   const rpc = useRpcClient(serverId);
   const api = createTasksClient(rpc).items;
-  const [reload, setReload] = useState(0);
-  const refresh = () => setReload((n) => n + 1);
-  const [watchError, setWatchError] = useState(false);
-  const [retry, subscribe] = useState(0);
-  useEffect(() => {
-    if (!online) return;
-    let active = true;
-    const failed = () => {
-      if (active) setWatchError(true);
-    };
-    const stop = createTasksClient(rpc).items.list.watch(
-      { limit: 1 },
-      () => {
-        if (active) {
-          setWatchError(false);
-          setReload((n) => n + 1);
-        }
-      },
-      failed,
-    );
-    void stop.catch(failed);
-    return () => {
-      active = false;
-      void stop.then((end) => end()).catch(() => {});
-    };
-  }, [rpc, online, retry]);
+  const {
+    reload,
+    refresh,
+    retry,
+    restart,
+    ready,
+    error: watchError,
+  } = useRevision(serverId, online);
   const queues = useQuery(queueList, { reload }, { serverId });
   const items = useQuery(taskList, { reload }, { serverId });
   const people = useWatch(agentsList, { retry }, { serverId });
   const agents = (people.data ?? []).map((a) => a.name);
-  const queueData = useWhileLoading(serverId, queues.data, queues.isLoading);
-  const taskData = useWhileLoading(serverId, items.data, items.isLoading);
-  const rows = (taskData ?? []).map((t) => ({
-    ...t,
-    status: statusLabel(t.status),
-  }));
+  const queueData = useSnapshot(serverId, queues, online);
+  const taskData = useSnapshot(serverId, items, online);
+  const rows = useMemo(
+    () =>
+      (taskData ?? []).map((t) => ({
+        ...t,
+        status: statusLabel(t.status),
+      })),
+    [taskData],
+  );
   const owners: Record<string, string[]> = Object.fromEntries(
     (queueData ?? []).map((q) => [q.prefix, q.owners ?? []]),
   );
@@ -177,37 +129,86 @@ export function Workspace({
   const history = useRef<{ filter: Filters; key: string }[]>([]);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
-      setWide(entry.contentRect.width >= 900),
+      setWide(entry.contentRect.width >= 700),
     );
     observer.observe(main.current!);
     return () => observer.disconnect();
   }, []);
-  const group = rows.filter((t) => t.queue === queue);
+  const group = useMemo(
+    () => rows.filter((t) => t.queue === queue),
+    [rows, queue],
+  );
   const filtered = group.filter((t) => matches(t, filter));
   const index = filtered.findIndex((t) => t.key === choice);
   const list = filtered.slice(0, Math.max(limit, index + 1));
-  const selected = index >= 0 ? list[index] : wide ? list[0] : undefined;
-  const readError = items.error ?? queues.error ?? people.error;
-  const locked =
-    !online ||
-    pending ||
+  const selected = choice
+    ? rows.find((t) => t.key === choice)
+    : wide
+      ? list[0]
+      : undefined;
+  const outside =
+    selected && index < 0 && choice
+      ? selected.queue !== queue
+        ? selected.key + " moved to " + selected.queue + "."
+        : selected.key + " no longer matches these filters."
+      : "";
+  if (wide && !choice && selected) choose(selected.key);
+  const key = selected?.key ?? "";
+  const comments = useQuery(discussion, { key, reload }, { serverId });
+  const entries = useSnapshot(key, comments, online);
+  const readError =
+    items.error ?? queues.error ?? people.error ?? watchError ?? comments.error;
+  const syncing =
+    !ready ||
     !items.data ||
     !queues.data ||
     people.data === undefined ||
-    !!readError ||
-    !!(items.stale || queues.stale || people.stale);
+    !!(items.stale || queues.stale || people.stale || readError) ||
+    (!!key && (!comments.data || !!comments.stale));
+  const hidden = useHidden(
+    online,
+    !syncing,
+    items.error,
+    queues.error,
+    watchError,
+    comments.error,
+  );
+  useEffect(() => {
+    if (!hidden) return;
+    show(undefined);
+    setDrafts({});
+    choose("");
+    setFilter(all);
+    setQueue("");
+    warn("");
+    notify("");
+    history.current = [];
+    requests.current.clear();
+  }, [hidden]);
+  const latest = useLatestChange(
+    hidden ? undefined : { queue, group, selected: key, notes: entries ?? [] },
+    !syncing,
+    online,
+  );
+  const update =
+    latest && group.some((row) => row.key === latest.key) ? latest : undefined;
+  const connection = !online ? "Offline" : syncing ? "Syncing" : "Live";
+
+  const locked = syncing || pending;
   const state =
     !taskData || !queueData
       ? readError
         ? "failed"
         : "loading"
-      : !queue
-        ? "noQueues"
-        : !group.length
-          ? "empty"
-          : !list.length
-            ? "filtered"
-            : undefined;
+      : outside
+        ? undefined
+        : !queue
+          ? "noQueues"
+          : !group.length
+            ? "empty"
+            : !list.length
+              ? "filtered"
+              : undefined;
   const active = Object.values(filter).filter(Boolean);
   function focus(selector: string) {
     requestAnimationFrame(() =>
@@ -226,7 +227,10 @@ export function Workspace({
     requests.current.delete("create");
     show({
       mode,
-      queue,
+      queue:
+        mode === "new" || mode === "queues"
+          ? queue
+          : (selected?.queue ?? queue),
       owners,
       task:
         mode === "queues" || mode === "new" || mode === "filters"
@@ -258,6 +262,7 @@ export function Workspace({
       warn("Task unavailable. Refresh the queue.");
       return;
     }
+    if (target.queue !== queue) setQueue(target.queue);
     const last = history.current.at(-1);
     if (last?.key === key) {
       setFilter(last.filter);
@@ -389,6 +394,21 @@ export function Workspace({
       );
     }
   }
+  if (hidden) {
+    return (
+      <div className="task-main" ref={main}>
+        <Notice
+          server={server}
+          state="failed"
+          disabled={!online}
+          act={() => {
+            refresh();
+            restart();
+          }}
+        />
+      </div>
+    );
+  }
   const rail = queue && (
     <>
       <Disclosure title="Queues" open>
@@ -423,6 +443,11 @@ export function Workspace({
   const detail = selected && (
     <Detail
       task={selected}
+      position={
+        outside
+          ? undefined
+          : `#${list.indexOf(selected) + 1} of ${filtered.length}`
+      }
       agents={agents}
       disabled={locked}
       message=""
@@ -477,12 +502,20 @@ export function Workspace({
         )
       }
       thread={
-        <Discussion
+        <Conversation
           key={selected.key}
-          serverId={serverId}
+          loaded={!!entries}
+          notes={(entries ?? []).map(({ author, created, text }) => ({
+            author,
+            time: new Date(created).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+            created,
+            text,
+          }))}
           taskKey={selected.key}
           agents={agents}
-          reload={reload}
           draft={drafts[selected.key] ?? ""}
           setDraft={(text) =>
             setDrafts((d) => ({ ...d, [selected.key]: text }))
@@ -511,16 +544,33 @@ export function Workspace({
   return (
     <div className="task-main" ref={main}>
       {sidebar && createPortal(rail, sidebar)}
-      <div className="task-top">
-        <h1>
-          {queue ? (
-            <>
-              {queue} <span>queue</span>
-            </>
-          ) : (
-            "Tasks"
+      <div className="task-top" data-detail={!!selected}>
+        <div className="ledger-heading">
+          <h1>
+            {queue ? (
+              <>
+                {queue} <span>queue</span>
+              </>
+            ) : (
+              "Tasks"
+            )}
+          </h1>
+          {queue && (
+            <div className="ledger-counts">
+              {group.length} {group.length === 1 ? "task" : "tasks"} ·{" "}
+              {group.filter((t) => t.status.startsWith("Waiting")).length}{" "}
+              waiting · {group.filter((t) => t.status === "Done").length} done
+            </div>
           )}
-        </h1>
+        </div>
+        <div className="ledger-live" data-state={connection}>
+          <strong>{connection}</strong>
+          <span role="status">
+            {!online
+              ? "Showing last known data. You can still draft a comment."
+              : update?.summary}
+          </span>
+        </div>
         {picker}
         <Button
           aria-label="Refresh tasks"
@@ -528,7 +578,7 @@ export function Workspace({
           disabled={pending || !online}
           onClick={() => {
             refresh();
-            if (watchError || people.error) subscribe((n) => n + 1);
+            if (watchError || people.error) restart();
             warn("");
             notify("");
           }}
@@ -555,12 +605,25 @@ export function Workspace({
           </>
         )}
       </div>
-      {(!online || readError || watchError) && (
+      {online && readError && (
         <div className="ledger-notice" role="alert">
-          {!online
-            ? server + " is offline. Reconnect to edit tasks."
-            : (readError?.message ??
-              "Live updates interrupted. Refresh tasks.")}
+          Couldn’t sync tasks.
+          <Button
+            onClick={() => {
+              refresh();
+              restart();
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+      {outside && selected && (
+        <div className="ledger-filtered">
+          <span>{outside}</span>
+          <Button onClick={() => reset(selected.queue, all, selected.key)}>
+            Show in queue
+          </Button>
         </div>
       )}
       {!!active.length && (
@@ -609,13 +672,14 @@ export function Workspace({
             else if (state === "empty") launch("new");
             else if (state === "failed") {
               refresh();
-              subscribe((n) => n + 1);
+              restart();
             } else reset();
           }}
         />
       ) : (
         <Ledger
           tasks={list}
+          update={update}
           detailed
           selected={selected}
           open={open}
@@ -673,7 +737,7 @@ export function Workspace({
             agents={agents}
             rows={rows}
             task={original}
-            queue={queue}
+            queue={dialog.queue}
             owners={dialog.owners}
             access={original ? { [original.key]: original.access ?? [] } : {}}
             close={close}

@@ -22,6 +22,7 @@ function setup(serverId = "work") {
   const agent = "ben";
   const state = {
     online: true,
+    revision: "a",
     stale: false,
     error: null as Error | null,
     pinned: "",
@@ -54,6 +55,10 @@ function setup(serverId = "work") {
   const host = {
     servers: () => [{ id: "work" }],
     connection: () => ({ status: state.online ? "connected" : "offline" }),
+    useWatches: ({ method }: { method: string }) => {
+      expect(method).toBe("tasks.items.revision");
+      return [{ data: { revision: state.revision } }];
+    },
     useRead: read,
     useMutation(op: Operation<unknown, unknown>, target: { serverId: string }) {
       expect(target.serverId).toBe("work");
@@ -136,4 +141,34 @@ test("stale data and disconnection block writes, retries only refresh data", asy
   fireEvent.click(button("Retry"));
   await waitFor(() => expect(button("Pin goal").disabled).toBe(false));
   expect(call).toHaveBeenCalledOnce();
+});
+
+test("a remote pin invalidates both goal and assigned rows once per revision", () => {
+  const { state, refresh, read, call } = setup();
+  state.pinned = "OPS-8";
+  state.revision = "b";
+  refresh();
+  refresh();
+  expect(screen.getByText(/Pinned goal/)).toBeTruthy();
+  for (const method of ["tasks.items.list", "tasks.items.goal"]) {
+    expect(read).toHaveBeenCalledWith(
+      expect.objectContaining({ method }),
+      expect.objectContaining({ reload: 1 }),
+      { serverId: "work" },
+    );
+  }
+  expect(call).not.toHaveBeenCalled();
+});
+
+test("reconnecting with the same revision still invalidates reads", () => {
+  const { state, refresh, read } = setup();
+  state.online = false;
+  refresh();
+  state.online = true;
+  refresh();
+  expect(read).toHaveBeenLastCalledWith(
+    expect.objectContaining({ method: "tasks.items.list" }),
+    { assignee: "ben", reload: 1 },
+    { serverId: "work" },
+  );
 });
