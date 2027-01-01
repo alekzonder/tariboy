@@ -158,6 +158,7 @@ test("Tasks contributes the ranked queue and an existing agent’s goal", async 
     // The global first row (AAA-1) stays unchanged throughout.
     const key = "DEV-1";
     await rows.last().click();
+    await expect(page.locator(".task-detail h2")).toBeFocused();
     const draft = page.getByLabel("Comment on DEV-1");
     await draft.fill("Keep the selection while the queue changes.");
     await draft.evaluate((node: HTMLTextAreaElement) =>
