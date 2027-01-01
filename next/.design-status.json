@@ -1,14 +1,16 @@
 {
-  "reviewScope": "Settings · server and module configuration",
+  "reviewScope": "Tasks · Web UI in Workbench",
   "phase": "implementation_reviewed",
-  "selectedConcept": "Existing Settings with server modules",
+  "selectedConcept": "A · Queue Ledger",
   "conceptApproved": true,
   "designApproved": true,
   "productionDevelopmentAllowed": true,
-  "designVersion": "0.1.1",
-  "approvedVersion": "0.1.1",
+  "designVersion": "0.3.0",
+  "approvedVersion": "0.2.0",
   "visualReviewCompleted": true,
   "qaCompleted": true,
-  "baseRevision": "b3bc092e",
-  "previousScope": "docs/design/settings/previous-inspector.json"
+  "baseRevision": "cde15aa7",
+  "previousScope": "docs/design/tasks/previous-settings.json",
+  "approvedConceptVersion": "0.1.0",
+  "approvalAmendments": "docs/design/tasks/APPROVALS.md"
 }

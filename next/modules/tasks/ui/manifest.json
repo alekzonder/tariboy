@@ -1,0 +1,11 @@
+{
+  "id": "tasks",
+  "version": "1.0",
+  "sdk": "0.2.0",
+  "entry": "index.js",
+  "styles": ["styles.css"],
+  "apis": {
+    "required": { "core": "1.13.0" },
+    "optional": { "tasks": "1.1.0" }
+  }
+}

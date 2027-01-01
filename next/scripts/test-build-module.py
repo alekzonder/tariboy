@@ -40,10 +40,9 @@ with tempfile.TemporaryDirectory() as tmp:
     tasks = root / "modules/tasks"
     tasks.mkdir()
     shutil.copy("modules/tasks/module.json", tasks)
-    (root / "Makefile").unlink()
-    build(name="tasks")
-    assert (root / "bin/modules/tasks/ttasks").is_file()
-
+    (tasks / "ui").mkdir()
+    for name in ("package.json", "manifest.json"):
+        shutil.copy("modules/tasks/ui/" + name, tasks / "ui")
     # A UI-only build must neither run Go nor change the host's exported files.
     sample = root / "modules/sample"
     ui = sample / "ui"
@@ -53,17 +52,24 @@ with tempfile.TemporaryDirectory() as tmp:
     }))
     (ui / "package.json").write_text("{}")
     (ui / "manifest.json").write_text('{"id":"sample","version":"1","entry":"index.js"}')
-    (root / "go").write_text("#!/bin/sh\nexit 1\n")
     (root / "Makefile").write_text("npm-deps: ; touch installed\n")
     (root / "npm").write_text("""#!/bin/sh
 set -eu
 test -e installed
-test "$*" = "run build -w ./modules/sample/ui"
-mkdir -p modules/sample/ui/dist
-echo entry > modules/sample/ui/dist/index.js
+test "$1 $2 $3" = "run build -w"
+case "$4" in ./modules/sample/ui|./modules/tasks/ui) ;; *) exit 1 ;; esac
+mkdir -p "$4/dist"
+echo entry > "$4/dist/index.js"
 """)
     (root / "npm").chmod(0o700)
     os.environ["PATH"] = str(root) + ":" + os.environ["PATH"]
+    build(name="tasks")
+    package = root / "bin/modules/tasks"
+    assert (package / "ttasks").is_file()
+    assert (package / "tariboy-module-tasks").is_file()
+    assert (package / "assets/ui/index.js").read_text() == "entry\n"
+    assert (package / "assets/ui/manifest.json").read_bytes() == (tasks / "ui/manifest.json").read_bytes()
+    (root / "go").write_text("#!/bin/sh\nexit 1\n")
     build(name="sample")
     package = root / "bin/modules/sample"
     assert sorted(p.name for p in package.iterdir()) == ["assets", "module.json"]

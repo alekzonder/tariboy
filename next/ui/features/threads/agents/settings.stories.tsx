@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import type {
   CoreAgentGetResult,
@@ -59,12 +59,14 @@ export function Preview({
   update,
   inspect,
   open,
+  slot = () => null,
 }: {
   initial?: CoreAgentGetResult;
   create?: (args: unknown) => void;
   update?: (args: unknown) => void;
   inspect?: (params: CoreHarnessInspectParams) => Promise<string[]>;
   open?: Navigation["open"];
+  slot?: (name: string) => ReactNode;
 }) {
   const [client] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
@@ -132,7 +134,7 @@ export function Preview({
       value={{
         workspace: { workspaceId: "demo", screen: "core.agents", params: {} },
         navigation: { href: () => "#", open: open ?? (() => {}) },
-        slot: () => null,
+        slot,
       }}
     >
       <DataProvider value={host}>

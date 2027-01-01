@@ -1,4 +1,7 @@
 {
+  "assets": {
+    "ui": "assets/ui"
+  },
   "caller_context": true,
   "programs": [
     {

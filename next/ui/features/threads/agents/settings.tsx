@@ -17,6 +17,7 @@ import {
   ValidationMessage,
 } from "@tariboy/design-system";
 import {
+  ContextSlot,
   serverName,
   useConnection,
   useMutation,
@@ -426,6 +427,12 @@ function AgentForm({
                     "Incoming mail can trigger a run."}
                 </small>
               </Disclosure>
+              {initial && (
+                <ContextSlot
+                  name="agent.settings.sections"
+                  value={{ serverId, agent: initial.name }}
+                />
+              )}
               {!assignment &&
                 persistent &&
                 (initial?.reset_required ||

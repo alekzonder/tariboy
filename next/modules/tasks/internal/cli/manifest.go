@@ -33,6 +33,7 @@ func arg(key, help string) commandkit.Field {
 
 func Manifest() moduleproto.Manifest {
 	m := moduleproto.Manifest{Name: "tasks", Version: "1.0", Protocol: moduleproto.Protocol, Binary: "tariboy-module-tasks", CallerContext: true,
+		Assets: map[string]string{"ui": "assets/ui"},
 		Events: []string{"created", "updated", "commented"},
 		Permissions: moduleproto.Permissions{
 			Methods:       []string{"core.agent.snapshot", "core.mail.send", "core.mail.list", "core.event.publish"},

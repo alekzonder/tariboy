@@ -124,6 +124,7 @@ ui-check: ui-test
 
 ui-e2e: build-core
 	$(MAKE) build-module library
+	$(MAKE) build-module tasks
 	bash scripts/ui-host-test.sh "$(abspath $(BINDIR))"
 	npx --no-install playwright test -c ui/playground/playwright.config.ts
 	TARIBOY_BROWSER_BIN="$(abspath $(BINDIR))" npx --no-install playwright test -c ui/playwright.config.ts

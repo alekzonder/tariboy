@@ -1,0 +1,14 @@
+{
+  "reviewScope": "Settings · server and module configuration",
+  "phase": "implementation_reviewed",
+  "selectedConcept": "Existing Settings with server modules",
+  "conceptApproved": true,
+  "designApproved": true,
+  "productionDevelopmentAllowed": true,
+  "designVersion": "0.1.1",
+  "approvedVersion": "0.1.1",
+  "visualReviewCompleted": true,
+  "qaCompleted": true,
+  "baseRevision": "b3bc092e",
+  "previousScope": "docs/design/settings/previous-inspector.json"
+}

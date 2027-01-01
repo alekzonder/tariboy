@@ -60,6 +60,7 @@ type Contexts = {
     pending: boolean;
   };
   "agent.settings": { serverId: string; imageRef: string; close: () => void };
+  "agent.settings.sections": { serverId: string; agent: string };
   "image.agents": { serverId: string; digest: string };
   "composer.suggestions": ComposerProps & {
     selection: [string, Dispatch<SetStateAction<string>>, boolean?];

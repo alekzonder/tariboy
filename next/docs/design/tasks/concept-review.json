@@ -1,0 +1,14 @@
+{
+  "reviewScope": "Tasks · Web UI in Workbench",
+  "phase": "concept_review",
+  "selectedConcept": null,
+  "conceptApproved": false,
+  "designApproved": false,
+  "productionDevelopmentAllowed": false,
+  "designVersion": "0.1.0",
+  "approvedVersion": null,
+  "visualReviewCompleted": true,
+  "qaCompleted": true,
+  "baseRevision": "cde15aa7",
+  "previousScope": "docs/design/tasks/previous-settings.json"
+}
