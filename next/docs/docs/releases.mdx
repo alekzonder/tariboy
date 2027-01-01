@@ -33,6 +33,23 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.932.0
+
+The optional [Tasks module](modules/tasks.mdx#workbench) adds queues,
+task details, discussions and access controls to Workbench. Set an
+existing agent’s goal under **Agent settings → Task goal**. Build Tasks
+with `make build-module tasks` and install the matching [UI Host](modules/ui.mdx).
+Enable Tasks on the UI Host and target servers. Reload open browser tabs.
+
+**Back up Tasks before upgrading.** The module rebuilds the two ranking
+indexes in its SQLite database. Within each priority, the list and
+automatic goal selection now put smaller Importance values first.
+Existing numbers are preserved, so 0 still denotes the default and now
+precedes 1. Review assignments that previously used large numbers for
+urgent work. Upgrading does not release a manual pin. To revert to an
+older Tasks package, restore its corresponding pre-upgrade data as
+well. An older package cannot open the upgraded schema.
+
 ## Changes in 0.931.1
 
 New Codex threads can keep complete titles beyond 36 characters.
