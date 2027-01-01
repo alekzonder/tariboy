@@ -590,7 +590,9 @@ export function Workspace({
           <span role="status">
             {!online
               ? "Showing last known data. You can still draft a comment."
-              : update?.summary}
+              : update && (
+                  <span key={update.announcementId}>{update.summary}</span>
+                )}
           </span>
         </div>
         {picker}

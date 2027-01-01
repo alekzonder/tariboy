@@ -42,6 +42,7 @@ function setup(empty = false) {
     stale: false,
     error: null as Error | null,
     listError: null as Error | null,
+    notes: [] as ReturnType<typeof note>[],
     rows: [] as {
       key: string;
       title: string;
@@ -79,7 +80,7 @@ function setup(empty = false) {
                     ? { ...row, status: "waiting", version: 2n }
                     : row,
                 )
-              : [],
+              : state.notes,
     }),
   } as unknown as DataHost;
   const sidebar = document.createElement("div");
@@ -398,4 +399,53 @@ test("opening a task never steals focus back from a fast typist", () => {
   fireEvent.change(draft, { target: { value: "typing" } });
   focus!(0);
   expect(document.activeElement === draft).toBe(true);
+});
+
+function note(id: bigint) {
+  return {
+    id,
+    author: "bea",
+    created: "2027-01-01T10:00:00Z",
+    text: "Check " + id,
+  };
+}
+
+test("a comment on a moved selection never labels an unrelated queue update", () => {
+  const { state, queues, refresh } = setup();
+  state.rows = [sample(1), sample(2)];
+  queues.push({ prefix: "OPS", owners: [] });
+  refresh();
+  fireEvent.click(screen.getByText("Task 2"));
+  state.rows = [
+    { ...sample(1), version: 2n },
+    { ...sample(2), queue: "OPS" },
+  ];
+  state.notes = [note(1n)];
+  state.revision = "b";
+  refresh();
+  expect(screen.queryByText("bea commented")).toBeNull();
+  expect(screen.getByText("DEV-1 updated.")).toBeTruthy();
+});
+
+test("successive comments with identical wording each update the same live region once", () => {
+  const { state, refresh } = setup();
+  state.rows = [sample(1)];
+  refresh();
+  fireEvent.click(screen.getByText("Task 1"));
+  state.notes = [note(1n)];
+  state.revision = "b";
+  refresh();
+  const status = screen
+    .getByText("DEV-1 has a new comment.")
+    .closest('[role="status"]')!;
+  const first = status.firstChild;
+  state.notes = [...state.notes, note(2n)];
+  state.revision = "c";
+  refresh();
+  expect(status.isConnected).toBe(true);
+  expect(status.textContent).toBe("DEV-1 has a new comment.");
+  expect(status.firstChild).not.toBe(first);
+  const second = status.firstChild;
+  refresh();
+  expect(status.firstChild).toBe(second);
 });

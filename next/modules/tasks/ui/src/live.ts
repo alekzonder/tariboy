@@ -109,6 +109,7 @@ export type Update = {
   from?: string;
   to: string;
   summary: string;
+  announcementId: string;
   movement?: string;
 };
 function describe(
@@ -210,10 +211,12 @@ export function useLatestChange(
     const delta = original
       ? before.group.indexOf(original) - group.indexOf(row)
       : 0;
-    const info = describe(row, original, delta, comment);
+    const newComment = row.key === selected ? comment : undefined;
+    const info = describe(row, original, delta, newComment);
     setChange({
       ...info,
       key: row.key,
+      announcementId: `${row.key}:${row.version}:${newComment?.id ?? ""}`,
       time: new Date().toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
