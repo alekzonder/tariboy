@@ -61,6 +61,11 @@ if [ "$2" = show ]; then echo '{"version":7}'; fi
 	if err := Run(t.Context(), []string{"update", "DEV-1", "--title", "$(no)", "--importance=-9"}, &out); err != nil {
 		t.Fatal(err)
 	}
+	for _, args := range [][]string{{"queue-mode", "DEV", "automatic"}, {"list", "--status", "waiting", "--waiting-for", "customer"}} {
+		if err := Run(t.Context(), args, &out); err != nil {
+			t.Fatal(args, err)
+		}
+	}
 	for _, key := range markers {
 		t.Setenv(key, "")
 		if err := Run(t.Context(), []string{"list"}, &out); err == nil {
@@ -69,7 +74,7 @@ if [ "$2" = show ]; then echo '{"version":7}'; fi
 		os.Unsetenv(key)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "calls"))
-	if err != nil || string(data) != "tasks show DEV-1 --json\ntasks update DEV-1 --title $(no) --importance=-9 --expected-version=7\n" {
+	if err != nil || string(data) != "tasks show DEV-1 --json\ntasks update DEV-1 --title $(no) --importance=-9 --expected-version=7\ntasks queue-mode DEV automatic\ntasks list --status waiting --waiting-for customer\n" {
 		t.Fatalf("calls %s: %v", data, err)
 	}
 }
@@ -92,8 +97,9 @@ func TestAgentToolCalls(t *testing.T) {
 	type toolCall struct {
 		Name   string
 		Params struct {
-			Key     string
-			Version int64
+			Key        string
+			Version    int64
+			WaitingFor string `json:"waiting_for"`
 		}
 	}
 	var reg rpckit.Registry
@@ -104,6 +110,10 @@ func TestAgentToolCalls(t *testing.T) {
 				return map[string]int{"version": 7}, nil
 			}
 			return struct{}{}, nil
+		case "tasks.dismiss":
+			if call.Params.Key == "DEV-1" && call.Params.WaitingFor == "bob" && call.Params.Version == 7 {
+				return map[string]int{"version": 8}, nil
+			}
 		case "tasks.done":
 			if call.Params.Key == "DEV-1" && call.Params.Version == 7 {
 				return map[string]string{"status": "done"}, nil
@@ -128,6 +138,13 @@ func TestAgentToolCalls(t *testing.T) {
 		t.Fatal(out.String(), err)
 	}
 	out.Reset()
+	if err := Run(ctx, []string{"dismiss", "DEV-1", "bob", "--json"}, &out); err != nil || out.String() != "{\"version\":8}\n" {
+		t.Fatal(out.String(), err)
+	}
+	out.Reset()
+	if err := Run(ctx, []string{"dismiss", "DEV-1", "bob", "--expected-version=4"}, &out); err == nil || out.Len() != 0 {
+		t.Fatal("retried stale dismissal", err)
+	}
 	if err := Run(ctx, []string{"done", "DEV-2"}, &out); err == nil || !strings.Contains(err.Error(), "missing task version") {
 		t.Fatal(err)
 	}
@@ -151,6 +168,7 @@ func TestHelpAndValidation(t *testing.T) {
 		{[]string{"create", "--help"}, "--parent DEV-2"},
 		{[]string{"create", "--help"}, "Lower first within priority, default 0"},
 		{[]string{"done", "--help"}, "--expected-version"},
+		{[]string{"queue-mode", "--help"}, "comment-only"},
 	} {
 		var out bytes.Buffer
 		if err := Run(t.Context(), tc.args, &out); err != nil || !strings.Contains(out.String(), tc.want) ||
@@ -158,7 +176,7 @@ func TestHelpAndValidation(t *testing.T) {
 			t.Fatalf("%v: %q, %v", tc.args, out.String(), err)
 		}
 	}
-	for _, args := range [][]string{{"invalid"}, {"done"}, {"create", "DEV", "title", "--priority=P5"}} {
+	for _, args := range [][]string{{"invalid"}, {"queue-mode", "DEV", "bad"}, {"done"}, {"create", "DEV", "title", "--priority=P5"}} {
 		var out bytes.Buffer
 		if err := Run(t.Context(), args, &out); err == nil || out.Len() != 0 {
 			t.Fatalf("accepted %v: %q", args, out.String())

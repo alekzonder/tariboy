@@ -7,7 +7,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 )
 
-const Version = "1.2.0"
+const Version = "1.3.0"
 
 type SchemaTasksItemsComment struct {
 	Author     string    `json:"author"`
@@ -18,28 +18,36 @@ type SchemaTasksItemsComment struct {
 	Unresolved *[]string `json:"unresolved,omitempty"`
 }
 type SchemaTasksItemsQueue struct {
-	Model  string   `json:"model"`
-	Owners []string `json:"owners"`
-	Prefix string   `json:"prefix"`
+	Model     string   `json:"model"`
+	Owners    []string `json:"owners"`
+	Prefix    string   `json:"prefix"`
+	ReplyMode string   `json:"reply_mode"`
+}
+type SchemaTasksItemsReplyRequest struct {
+	CommentId int64  `json:"comment_id"`
+	Created   string `json:"created"`
+	Recipient string `json:"recipient"`
 }
 type SchemaTasksItemsTask struct {
-	Access      []string `json:"access"`
-	Assignee    string   `json:"assignee"`
-	Author      string   `json:"author"`
-	Category    string   `json:"category"`
-	Created     string   `json:"created"`
-	Description string   `json:"description"`
-	Id          int64    `json:"id"`
-	Importance  int64    `json:"importance"`
-	Key         string   `json:"key"`
-	Level       string   `json:"level"`
-	Parent      string   `json:"parent"`
-	Priority    string   `json:"priority"`
-	Queue       string   `json:"queue"`
-	Status      string   `json:"status"`
-	Title       string   `json:"title"`
-	Updated     string   `json:"updated"`
-	Version     int64    `json:"version"`
+	Access        []string                       `json:"access"`
+	Assignee      string                         `json:"assignee"`
+	Author        string                         `json:"author"`
+	Category      string                         `json:"category"`
+	Created       string                         `json:"created"`
+	Description   string                         `json:"description"`
+	Id            int64                          `json:"id"`
+	Importance    int64                          `json:"importance"`
+	Key           string                         `json:"key"`
+	Level         string                         `json:"level"`
+	Parent        string                         `json:"parent"`
+	Priority      string                         `json:"priority"`
+	Queue         string                         `json:"queue"`
+	ReplyRequests []SchemaTasksItemsReplyRequest `json:"reply_requests"`
+	Status        string                         `json:"status"`
+	Title         string                         `json:"title"`
+	Updated       string                         `json:"updated"`
+	Version       int64                          `json:"version"`
+	WaitingFor    []string                       `json:"waiting_for"`
 }
 type SchemaTasksItemsGoalView struct {
 	Agent  string  `json:"agent"`
@@ -86,6 +94,12 @@ type ItemsCreateParams struct {
 	Title       string  `json:"title"`
 }
 type ItemsCreateResult SchemaTasksItemsTask
+type ItemsDismissParams struct {
+	Key        string `json:"key"`
+	Version    int64  `json:"version"`
+	WaitingFor string `json:"waiting_for"`
+}
+type ItemsDismissResult SchemaTasksItemsTask
 type ItemsDoneParams struct {
 	Key     string `json:"key"`
 	Version *int64 `json:"version,omitempty"`
@@ -96,12 +110,13 @@ type ItemsGoalParams struct {
 }
 type ItemsGoalResult SchemaTasksItemsGoalView
 type ItemsListParams struct {
-	Assignee *string `json:"assignee,omitempty"`
-	Limit    *int    `json:"limit,omitempty"`
-	Offset   *int    `json:"offset,omitempty"`
-	Parent   *string `json:"parent,omitempty"`
-	Queue    *string `json:"queue,omitempty"`
-	Status   *string `json:"status,omitempty"`
+	Assignee   *string `json:"assignee,omitempty"`
+	Limit      *int    `json:"limit,omitempty"`
+	Offset     *int    `json:"offset,omitempty"`
+	Parent     *string `json:"parent,omitempty"`
+	Queue      *string `json:"queue,omitempty"`
+	Status     *string `json:"status,omitempty"`
+	WaitingFor *string `json:"waiting_for,omitempty"`
 }
 type ItemsListResult []SchemaTasksItemsTask
 type ItemsMoveParams struct {
@@ -126,6 +141,11 @@ type ItemsQueueCreateParams struct {
 	Queue string `json:"queue"`
 }
 type ItemsQueueCreateResult SchemaTasksItemsQueue
+type ItemsQueueModeParams struct {
+	Queue     string `json:"queue"`
+	ReplyMode string `json:"reply_mode"`
+}
+type ItemsQueueModeResult SchemaTasksItemsQueue
 type ItemsQueuesParams struct {
 	Limit  *int `json:"limit,omitempty"`
 	Offset *int `json:"offset,omitempty"`
@@ -184,6 +204,11 @@ func (v ItemsClient) Create(ctx context.Context, p ItemsCreateParams) (ItemsCrea
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "tasks.items.create", p, &out)
 	return out, err
 }
+func (v ItemsClient) Dismiss(ctx context.Context, p ItemsDismissParams) (ItemsDismissResult, error) {
+	var out ItemsDismissResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "tasks.items.dismiss", p, &out)
+	return out, err
+}
 func (v ItemsClient) Done(ctx context.Context, p ItemsDoneParams) (ItemsDoneResult, error) {
 	var out ItemsDoneResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "tasks.items.done", p, &out)
@@ -220,6 +245,11 @@ func (v ItemsClient) Pin(ctx context.Context, p ItemsPinParams) (ItemsPinResult,
 func (v ItemsClient) QueueCreate(ctx context.Context, p ItemsQueueCreateParams) (ItemsQueueCreateResult, error) {
 	var out ItemsQueueCreateResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "tasks.items.queue-create", p, &out)
+	return out, err
+}
+func (v ItemsClient) QueueMode(ctx context.Context, p ItemsQueueModeParams) (ItemsQueueModeResult, error) {
+	var out ItemsQueueModeResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "tasks.items.queue-mode", p, &out)
 	return out, err
 }
 func (v ItemsClient) Queues(ctx context.Context, p ItemsQueuesParams) (ItemsQueuesResult, error) {

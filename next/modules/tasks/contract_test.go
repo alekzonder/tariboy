@@ -14,8 +14,8 @@ func TestModuleContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Methods) != len(manifest.Commands)+1 || c.Version != "1.2.0" {
-		t.Fatal(c)
+	if len(c.Methods) != len(manifest.Commands)+1 || c.Version != "1.3.0" {
+		t.Fatal(c.Version, len(c.Methods))
 	}
 	for _, m := range c.Methods {
 		var p struct {
@@ -36,6 +36,22 @@ func TestModuleContracts(t *testing.T) {
 			}
 		case "tasks.items.queue-create":
 			if len(p.Required) != 1 || p.Required[0] != "queue" || !strings.Contains(string(m.Result), `"$ref":"#/$defs/Queue"`) {
+				t.Fatal(string(m.Params), string(m.Result))
+			}
+		case "tasks.items.list":
+			if p.Properties["waiting_for"] == nil || len(p.Required) != 0 || !strings.Contains(string(m.Result), `"waiting_for"`) {
+				t.Fatal(string(m.Params), string(m.Result))
+			}
+		case "tasks.items.show":
+			if !strings.Contains(string(m.Result), `"reply_requests"`) {
+				t.Fatal(string(m.Result))
+			}
+		case "tasks.items.dismiss":
+			if strings.Join(p.Required, ",") != "key,waiting_for,version" || !strings.Contains(string(m.Result), `"$ref":"#/$defs/Task"`) {
+				t.Fatal(string(m.Params), string(m.Result))
+			}
+		case "tasks.items.queue-mode":
+			if strings.Join(p.Required, ",") != "queue,reply_mode" || !strings.Contains(string(m.Result), `"reply_mode"`) {
 				t.Fatal(string(m.Params), string(m.Result))
 			}
 		case "tasks.items.update":

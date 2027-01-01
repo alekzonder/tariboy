@@ -61,18 +61,18 @@ func (s *server) registerServices(reg *rpckit.Registry) (moduleproto.Contract, e
 			methods[i].Watch = &rpckit.Watch{Events: []string{"tasks.created", "tasks.updated", "tasks.commented"}}
 		}
 	}
-	return moduleproto.NewContract(manifest, "1.2.0", methods)
+	return moduleproto.NewContract(manifest, "1.3.0", methods)
 }
 
 func (s *server) registerAction(reg *rpckit.Registry, b moduleproto.Binding) error {
 	switch b.Name {
 	case "queues":
 		return bind[[]store.Queue](s, reg, b)
-	case "queue-create", "owners":
+	case "queue-create", "queue-mode", "owners":
 		return bind[store.Queue](s, reg, b)
 	case "list":
 		return bind[[]store.Task](s, reg, b)
-	case "show", "create", "access", "done", "assign", "move", "update":
+	case "show", "create", "access", "done", "assign", "move", "update", "dismiss":
 		return bind[store.Task](s, reg, b)
 	case "comments":
 		return bind[[]store.Comment](s, reg, b)

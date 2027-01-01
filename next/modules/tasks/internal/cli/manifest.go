@@ -19,6 +19,8 @@ func field(key, help string) commandkit.Field {
 		f.Type = "int64"
 	case "priority":
 		f.Enum = []string{"P0", "P1", "P2", "P3"}
+	case "reply_mode":
+		f.Enum = []string{"manual", "semi", "automatic"}
 	case "operation":
 		f.Enum = []string{"add", "remove"}
 	}
@@ -45,7 +47,7 @@ func Manifest() moduleproto.Manifest {
 		service.Methods = append(service.Methods, name)
 		b := moduleproto.Binding{Name: name, Method: "items." + name}
 		switch name {
-		case "queue-create", "owners", "pin", "reset":
+		case "queue-create", "queue-mode", "owners", "pin", "reset":
 		default:
 			m.Tools = append(m.Tools, b)
 			program.Tools = append(program.Tools, name)
@@ -59,9 +61,12 @@ func Manifest() moduleproto.Manifest {
 			}
 			b.Command.Related = []string{"tasks.queues", "tasks.queue-create", "tasks.assign"}
 		}
+		if name == "queue-mode" {
+			b.Command.Description = "Manual leaves status unchanged. Semi (default) resumes a task paused with outstanding requests. Automatic also pauses open or in-progress tasks on the first request. Even comment-only participants can trigger these status changes."
+		}
 		if name == "list" {
 			b.Command.Output = &commandkit.Output{Columns: []commandkit.Column{
-				{Field: "key"}, {Field: "priority"}, {Field: "importance"}, {Field: "status"}, {Field: "assignee"}, {Field: "title", Truncate: true},
+				{Field: "key"}, {Field: "priority"}, {Field: "importance"}, {Field: "status"}, {Field: "assignee"}, {Field: "waiting_for"}, {Field: "title", Truncate: true},
 			}}
 		}
 		m.Commands = append(m.Commands, b)
@@ -82,17 +87,21 @@ func Manifest() moduleproto.Manifest {
 	request := field("request_id", "Unique retry key for this operation")
 	bind("queues", "List visible queues", limit, offset)
 	bind("queue-create", "Create a queue", queue)
+	bind("queue-mode", "Set queue reply mode (customer only)", queue, arg("reply_mode", "How requests and replies affect task status"))
 	bind("owners", "Change queue ownership", queue, op, agent)
 	bind("create", "Create a task or subtask", queue, arg("title", "Task title"), description, parent, assignee, priority, importance, request)
-	bind("list", "List visible tasks by priority and importance", field("queue", queue.Help), parent, assignee, status, limit, offset)
+	waitingFor := field("waiting_for", "Reply recipient without @, e.g. bob, customer or agent:customer")
+	bind("list", "List visible tasks by priority and importance", field("queue", queue.Help), parent, assignee, status, waitingFor, limit, offset)
 	bind("show", "Read a task", key)
 	bind("update", "Edit a task or explicitly set its status", key, field("title", "Task title"), description, status, priority, importance, version)
 	bind("done", "Complete a task", key, version)
 	bind("assign", "Assign an agent (empty login clears)", key, agent, version)
 	bind("move", "Move a subtree (empty parent moves to root)", key, arg("parent", "New parent key"), field("queue", "Destination queue for an operator transfer (keeps task keys)"), version)
 	bind("access", "Change explicit comment access", key, op, agent, request)
-	bind("comment", "Append a comment and notify @mentions", key, arg("text", "Comment body"), request)
+	bind("comment", "Reply and request answers from @mentions", key, arg("text", "Comment body"), request)
 	bind("comments", "Read the discussion", key, limit, offset)
+	version.Required = true
+	bind("dismiss", "Dismiss a reply request without revoking access", key, arg(waitingFor.Key, waitingFor.Help), version)
 	who := agent
 	who.Required = false
 	bind("goal", "Read current goal (operator supplies login)", who)
