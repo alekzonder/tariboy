@@ -1,0 +1,53 @@
+.tariboy .live-tasks {
+  --live-font: var(--tb-font-sans);
+  --live-mono: var(--tb-font-mono);
+  --live-motion: var(--tb-transition);
+}
+
+.tariboy .live-tasks[data-concept="A"] {
+  --live-ink: #172f34;
+  --live-muted: #50646b;
+  --live-paper: #ffffff;
+  --live-wash: #f1f5f7;
+  --live-line: #d3dfe2;
+  --live-accent: #046761;
+  --live-tint: #e2f2ef;
+}
+
+.tariboy .live-tasks[data-concept="B"] {
+  --live-ink: #282334;
+  --live-muted: #61596f;
+  --live-paper: #ffffff;
+  --live-wash: #f6f5f9;
+  --live-line: #dedbe8;
+  --live-accent: #623fab;
+  --live-tint: #eee8ff;
+}
+
+.tariboy .live-tasks[data-concept="C"] {
+  --live-ink: #302d29;
+  --live-muted: #685e50;
+  --live-paper: #fffdf7;
+  --live-wash: #f6f2e9;
+  --live-line: #dfd6c6;
+  --live-accent: #854d08;
+  --live-tint: #faedce;
+}
+
+.tariboy .live-tasks :focus-visible {
+  outline: 2px solid var(--live-accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--live-paper);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tariboy .live-tasks {
+    --live-motion: 0s;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tariboy .live-tasks * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
