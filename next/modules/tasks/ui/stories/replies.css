@@ -38,3 +38,17 @@
   display: block;
   height: auto;
 }
+.tariboy .reply-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: var(--tb-space-16) var(--tb-space-24);
+  background: var(--task-selected);
+  font-size: var(--tb-text-label);
+  gap: var(--tb-space-8);
+}
+.tariboy .reply-summary strong + div {
+  margin-top: var(--tb-space-6);
+  color: var(--task-wait);
+}
