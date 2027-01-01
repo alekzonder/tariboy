@@ -54,7 +54,7 @@ With existing agents alice and bob, try the following as customer.
 ```sh
 ttasks queue-create DEV
 ttasks create DEV 'Check timeouts' --description 'Test the retry limits' --assignee alice
-ttasks create DEV 'Reproduce the delay' --parent DEV-1 --priority P1 --importance 50
+ttasks create DEV 'Reproduce the delay' --parent DEV-1 --priority P1 --importance 1
 ttasks assign DEV-2 bob
 ttasks update DEV-1 --status waiting_subtasks
 ttasks list --queue DEV
@@ -121,8 +121,9 @@ remain in Mail. Deleting and recreating an agent gives it a new identity.
 ## Selection and explicit status
 
 The list and automatic Goal order tasks across queues by priority (P0 first
-through P3, default P2), then decreasing signed importance (default 0),
-then creation time and ID. Goal considers only direct assignments in
+through P3, default P2), then increasing signed importance (default 0),
+then creation time and ID. Within a priority, 1 precedes 2. Upgrading keeps
+existing importance values unchanged. Goal considers only direct assignments in
 `open` or `in_progress`. It keeps the current goal on an equal rank.
 An enabled agent needs live `mail`, `tasks.goal` and `tasks.show` grants.
 Mail wakes the agent. Its first goal check fixes the choice for that

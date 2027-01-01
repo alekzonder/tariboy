@@ -73,7 +73,7 @@ func Manifest() moduleproto.Manifest {
 	version.Name = expectedVersionFlag
 	description := field("description", "Task description")
 	priority := field("priority", "P0 is highest, default P2")
-	importance := field("importance", "Higher first within priority, default 0")
+	importance := field("importance", "Lower first within priority, default 0")
 	parent := field("parent", "Parent task key in the same queue, e.g. DEV-2")
 	assignee := field("assignee", "Assigned agent login")
 	status := field("status", "open, in_progress, waiting, waiting_subtasks, done or cancelled")

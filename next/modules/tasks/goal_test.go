@@ -95,7 +95,7 @@ func TestGoalDelivery(t *testing.T) {
 	if got := run("goal", "", "1"); got.Key != "DEV-1" {
 		t.Fatal(got)
 	}
-	n := int64(99)
+	n := int64(-1)
 	apply("create", store.Input{Queue: "DEV", Title: "urgent", Assignee: a.Name, Importance: &n})
 	run("sync", "", "")
 	if got := run("goal", "", "1"); got.Key != "DEV-1" || len(host.sent) != 1 {

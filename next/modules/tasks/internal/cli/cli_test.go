@@ -149,6 +149,7 @@ func TestHelpAndValidation(t *testing.T) {
 		{[]string{"help"}, "ttasks help COMMAND"},
 		{[]string{"help", "create"}, "ttasks create DEV "},
 		{[]string{"create", "--help"}, "--parent DEV-2"},
+		{[]string{"create", "--help"}, "Lower first within priority, default 0"},
 		{[]string{"done", "--help"}, "--expected-version"},
 	} {
 		var out bytes.Buffer

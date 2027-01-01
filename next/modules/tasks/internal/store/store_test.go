@@ -39,12 +39,20 @@ func TestMigrations(t *testing.T) {
 	run(t, s, customer, "comment", Input{Key: task.Key, Text: "kept"})
 	s.DB.Close()
 	s = openDB(t, path)
-	first, err := migrations.ReadFile("migrations/sqlite/00001_initial.sql")
+	files := fstest.MapFS{}
+	entries, err := migrations.ReadDir("migrations/sqlite")
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, entry := range entries {
+		data, err := migrations.ReadFile("migrations/sqlite/" + entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[entry.Name()] = &fstest.MapFile{Data: data}
+	}
 	step := &fstest.MapFile{Data: []byte("-- +goose Up\nDELETE FROM comments;\nBAD QUERY;\n")}
-	files := fstest.MapFS{"00001_initial.sql": {Data: first}, "00002_step.sql": step}
+	files["99999_step.sql"] = step
 	if err = migrate(s.DB, files); err == nil {
 		t.Fatal("invalid migration succeeded")
 	}
@@ -63,6 +71,41 @@ func TestMigrations(t *testing.T) {
 	s.DB.Close()
 	if _, err = Open(path); err == nil {
 		t.Fatal("accepted future schema")
+	}
+}
+
+func TestRankUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	first, err := migrations.ReadFile("migrations/sqlite/00001_initial.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = migrate(db, fstest.MapFS{"00001_initial.sql": {Data: first}}); err != nil {
+		t.Fatal(err)
+	}
+	old := &Store{DB: db}
+	run(t, old, customer, "queue-create", Input{Queue: "DEV"})
+	for _, n := range []int64{2, 1} {
+		run(t, old, customer, "create", Input{Queue: "DEV", Title: "task", Importance: &n})
+	}
+	db.Close()
+	s := openDB(t, path)
+	for _, index := range []string{"ranked", "assignments"} {
+		var desc int
+		err := s.DB.QueryRow(`SELECT "desc" FROM pragma_index_xinfo(?) WHERE name='importance'`, index).Scan(&desc)
+		if err != nil || desc != 0 {
+			t.Errorf("%s: desc=%d, err=%v", index, desc, err)
+		}
+	}
+	rows := run(t, s, customer, "list", Input{}).([]Task)
+	if len(rows) != 2 || rows[0].Key != "DEV-2" || rows[0].Importance != 1 || rows[0].Version != 1 ||
+		rows[1].Key != "DEV-1" || rows[1].Importance != 2 || rows[1].Version != 1 {
+		t.Fatal(rows)
 	}
 }
 
