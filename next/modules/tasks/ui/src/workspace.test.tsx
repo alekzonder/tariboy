@@ -1,4 +1,6 @@
 import {
+  act,
+  waitFor,
   cleanup,
   fireEvent,
   render,
@@ -6,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { DataProvider, type DataHost } from "@tariboy/ui-sdk";
+import { RpcError } from "@tariboy/client";
 import { afterEach, test, expect, vi } from "vitest";
 import { Workspace } from "./workspace";
 import { pages } from "./api";
@@ -273,4 +276,109 @@ test("a concurrent reorder between pages retains the draft through retry", async
   expect(screen.getByLabelText("Comment on DEV-1")).toBe(text);
   expect(text.value).toBe("still drafting");
   expect(call).not.toHaveBeenCalled();
+});
+
+function sample(index: number) {
+  return {
+    key: "DEV-" + index,
+    title: "Task " + index,
+    queue: "DEV",
+    priority: "P1",
+    status: "open",
+    version: 1n,
+  };
+}
+
+test.each([
+  [
+    new RpcError(-32000, "read failed", undefined),
+    new RpcError(-32003, "access denied", undefined),
+  ],
+  [
+    new RpcError(-32010, "read failed", {
+      error: { code: "tasks.internal_error" },
+    }),
+    new RpcError(-32010, "access denied", {
+      error: { code: "tasks.forbidden" },
+    }),
+  ],
+])(
+  "a failed application read keeps both drafts until retry, denial hides them (%#)",
+  (failure, denial) => {
+    const { state, refresh, call } = setup();
+    state.rows = [sample(1)];
+    refresh();
+    fireEvent.click(screen.getByText("Task 1"));
+    const draft =
+      screen.getByLabelText<HTMLTextAreaElement>("Comment on DEV-1");
+    fireEvent.change(draft, { target: { value: "comment draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "New task" }));
+    const field = screen.getByLabelText<HTMLInputElement>("Title");
+    fireEvent.change(field, { target: { value: "new task draft" } });
+    state.listError = failure;
+    refresh();
+    expect(field.isConnected).toBe(true);
+    expect(draft.isConnected).toBe(true);
+    state.listError = null;
+    fireEvent.click(within(screen.getByRole("dialog")).getByText("Retry"));
+    expect(field.value).toBe("new task draft");
+    expect(draft.value).toBe("comment draft");
+    state.listError = denial;
+    refresh();
+    expect(field.isConnected || draft.isConnected).toBe(false);
+    expect(call).not.toHaveBeenCalled();
+  },
+);
+
+test("sync blocks saving without disabling draft fields", () => {
+  const { state, refresh, call } = setup();
+  fireEvent.click(screen.getByRole("button", { name: "New task" }));
+  const field = screen.getByLabelText<HTMLInputElement>("Title");
+  field.focus();
+  state.stale = true;
+  refresh();
+  expect(field.matches(":disabled")).toBe(false);
+  expect(
+    screen.getByLabelText("Description (optional)").matches(":disabled"),
+  ).toBe(false);
+  expect(document.activeElement).toBe(field);
+  fireEvent.change(field, { target: { value: "Draft" } });
+  fireEvent.submit(field.form!);
+  expect(call).not.toHaveBeenCalled();
+});
+
+test("a delayed successful post cannot clear a newer draft after returning to a task", async () => {
+  const { state, refresh, call } = setup();
+  const posted = Promise.withResolvers<object>();
+  call.mockReset().mockReturnValueOnce(posted.promise);
+  state.rows = [sample(1), sample(2)];
+  refresh();
+  const open = (i: number) =>
+    fireEvent.click(screen.getAllByText("Task " + i)[0]);
+  const draft = () =>
+    screen.getByLabelText<HTMLTextAreaElement>("Comment on DEV-1");
+  open(1);
+  fireEvent.change(draft(), { target: { value: "sent" } });
+  fireEvent.click(screen.getByRole("button", { name: "Post comment" }));
+  open(2);
+  open(1);
+  fireEvent.change(draft(), { target: { value: "new draft" } });
+  await act(async () => {
+    posted.resolve({});
+    await posted.promise;
+  });
+  expect(call).toHaveBeenCalledOnce();
+  expect(draft().value).toBe("new draft");
+});
+
+test("Back keeps a row beyond the first page rendered and focused", async () => {
+  const { state, refresh } = setup();
+  state.rows = Array.from({ length: 101 }, (_, i) => sample(i + 1));
+  refresh();
+  fireEvent.click(screen.getByText("Load more tasks"));
+  const row = screen.getByText("Task 101").closest("button");
+  fireEvent.click(row!);
+  fireEvent.click(screen.getByText("Back to queue"));
+  expect(row?.isConnected).toBe(true);
+  await waitFor(() => expect(document.activeElement === row).toBe(true));
 });

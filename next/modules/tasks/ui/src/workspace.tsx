@@ -195,6 +195,10 @@ export function Workspace({
   const connection = !online ? "Offline" : syncing ? "Syncing" : "Live";
 
   const locked = syncing || pending;
+  function retryReads() {
+    refresh();
+    if (watchError || people.error) restart();
+  }
   const state =
     !taskData || !queueData
       ? readError
@@ -282,8 +286,18 @@ export function Workspace({
   }
   function back() {
     const origin = history.current[0];
-    reset(queue, origin?.filter ?? filter);
-    focus('[data-task="' + (origin?.key ?? selected?.key) + '"]');
+    const next = origin?.filter ?? filter;
+    const visible = group.filter((row) => matches(row, next));
+    const index = visible.findIndex(
+      (row) => row.key === (origin?.key ?? selected?.key),
+    );
+    reset(queue, next);
+    setLimit(Math.max(limit, index + 1));
+    focus(
+      visible.length
+        ? '[data-task="' + visible[Math.max(0, index)].key + '"]'
+        : ".task-filter",
+    );
   }
   async function write<T>(
     action: () => Promise<T>,
@@ -518,7 +532,12 @@ export function Workspace({
           agents={agents}
           draft={drafts[selected.key] ?? ""}
           setDraft={(text) =>
-            setDrafts((d) => ({ ...d, [selected.key]: text }))
+            setDrafts((d) =>
+              // A previous composer may finish posting after this task was reopened.
+              !text && d[selected.key] !== drafts[selected.key]
+                ? d
+                : { ...d, [selected.key]: text },
+            )
           }
           disabled={locked}
           post={async (text) => {
@@ -577,8 +596,7 @@ export function Workspace({
           title="Refresh tasks"
           disabled={pending || !online}
           onClick={() => {
-            refresh();
-            if (watchError || people.error) restart();
+            retryReads();
             warn("");
             notify("");
           }}
@@ -605,17 +623,10 @@ export function Workspace({
           </>
         )}
       </div>
-      {online && readError && (
+      {online && readError && !modal && (
         <div className="ledger-notice" role="alert">
           Couldn’t sync tasks.
-          <Button
-            onClick={() => {
-              refresh();
-              restart();
-            }}
-          >
-            Retry
-          </Button>
+          <Button onClick={retryReads}>Retry</Button>
         </div>
       )}
       {outside && selected && (
@@ -716,6 +727,7 @@ export function Workspace({
           server={server}
           agents={agents}
           saving={pending}
+          retry={online && readError ? retryReads : undefined}
           queue={dialog!.queue}
           task={modal === "edit" ? original : undefined}
           parent={modal === "subtask" ? original : undefined}
