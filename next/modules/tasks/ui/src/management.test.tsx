@@ -39,6 +39,7 @@ function setup(mode: ManagementMode, queue = "DEV") {
       rows={tasks}
       queue={queue}
       task={tasks[0]}
+      replyModes={{ DEV: "manual", OPS: "automatic" }}
       owners={queue ? { DEV: ["ben"], OPS: [] } : {}}
       access={{}}
       close={vi.fn()}
@@ -129,4 +130,23 @@ test("a saved grant to a missing agent is visible instead of silently dropped", 
   ).toBe(true);
   await userEvent.click(screen.getByRole("button", { name: "Save access" }));
   expect(save.mock.calls[0][0].access["DEV-42"]).toEqual(["retired"]);
+});
+
+test("reply automation follows the selected queue and explains comment permissions", async () => {
+  const { user, save } = setup("queues");
+  const mode = () =>
+    screen.getByLabelText<HTMLSelectElement>("Reply automation");
+  expect(mode().value).toBe("manual");
+  await user.selectOptions(screen.getByLabelText("Queue"), "OPS");
+  expect(mode().value).toBe("automatic");
+  expect(screen.getByText(/Anyone who can comment can pause/)).toBeTruthy();
+  await user.selectOptions(screen.getByLabelText("Queue"), "New queue");
+  expect(mode().value).toBe("semi");
+  await user.type(screen.getByLabelText("Prefix"), "TEST");
+  await user.selectOptions(mode(), "manual");
+  await user.click(screen.getByText("Create queue"));
+  expect(save.mock.calls[0][0]).toMatchObject({
+    queue: "TEST",
+    replyMode: "manual",
+  });
 });

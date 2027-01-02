@@ -4,6 +4,7 @@ import { Avatar } from "./data";
 import "./conversation.css";
 
 export type Note = {
+  id?: bigint;
   author: string;
   created?: string;
   time: string;
@@ -118,8 +119,13 @@ export function Conversation({
           if (following.current) setUnread(false);
         }}
       >
-        {notes.map(({ author, created, time, text }, index) => (
-          <div className="task-note" key={index}>
+        {notes.map(({ id, author, created, time, text }, index) => (
+          <div
+            className="task-note"
+            key={id ?? index}
+            id={id === undefined ? undefined : "request-" + id}
+            tabIndex={-1}
+          >
             <Avatar name={author} />
             <div>
               <strong>{author}</strong>{" "}

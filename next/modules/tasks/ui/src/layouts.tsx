@@ -13,6 +13,7 @@ import {
 import { Button } from "@tariboy/design-system";
 import { type Task, Status, Avatar } from "./data";
 import type { Update } from "./live";
+import { WaitingFor } from "./replies";
 import "./layouts.css";
 
 type LayoutProps = {
@@ -141,6 +142,7 @@ export function Ledger({
                     )}
                   </span>
                   <span className="queue-title">{task.title}</span>
+                  <WaitingFor names={task.waiting_for} />
                 </span>
                 <small
                   className="ledger-value"

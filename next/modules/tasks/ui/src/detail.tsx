@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Select } from "@tariboy/design-system";
 import { ArrowUpLeft, ChevronRight } from "lucide-react";
 import { Avatar, Status, assignees, type Task } from "./data";
+import { ReplyRequests } from "./replies";
 export function Detail({
   task,
   position,
@@ -15,6 +16,7 @@ export function Detail({
   open,
   assign,
   message,
+  dismiss,
 }: {
   task: Task;
   position?: string;
@@ -28,6 +30,7 @@ export function Detail({
   open: (key: string) => void;
   assign: (agent: string) => void;
   message: string;
+  dismiss?: (name: string) => void;
 }) {
   const remaining = children.filter(
     (t) => t.status !== "Done" && t.status !== "Cancelled",
@@ -76,6 +79,13 @@ export function Detail({
       <div className="task-feedback" role="status">
         {message}
       </div>
+      {dismiss && (
+        <ReplyRequests
+          requests={task.reply_requests}
+          disabled={disabled}
+          dismiss={dismiss}
+        />
+      )}
       {task.description && (
         <section>
           <h3>Description</h3>

@@ -1,7 +1,13 @@
 import { useMemo, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button, Disclosure, ListItem } from "@tariboy/design-system";
-import { useQuery, useWatch, useRpcClient } from "@tariboy/ui-sdk";
+import { RpcError } from "@tariboy/client";
+import {
+  diagnosticFields,
+  useQuery,
+  useWatch,
+  useRpcClient,
+} from "@tariboy/ui-sdk";
 import {
   createTasksClient,
   type SchemaTasksItemsTask as Row,
@@ -55,6 +61,7 @@ type Props = {
 function matches(t: Task, f: Filters) {
   return (
     (!f.status || t.status === f.status) &&
+    (!f.waitingFor || t.waiting_for?.includes(f.waitingFor)) &&
     (!f.parent || t.parent === f.parent) &&
     (!f.assignee || (t.assignee || "@none") === f.assignee)
   );
@@ -94,6 +101,9 @@ export function Workspace({
   const owners: Record<string, string[]> = Object.fromEntries(
     (queueData ?? []).map((q) => [q.prefix, q.owners ?? []]),
   );
+  const replyModes: Record<string, string> = Object.fromEntries(
+    (queueData ?? []).map((q) => [q.prefix, q.reply_mode]),
+  );
   const [prefix, setQueue] = useState("");
   const queue = Object.hasOwn(owners, prefix)
     ? prefix
@@ -121,6 +131,7 @@ export function Workspace({
     queue: string;
     task?: Row;
     owners: typeof owners;
+    replyModes: typeof replyModes;
   }>();
   const modal = dialog?.mode;
   const main = useRef<HTMLDivElement>(null);
@@ -213,7 +224,12 @@ export function Workspace({
             : !list.length
               ? "filtered"
               : undefined;
-  const active = Object.values(filter).filter(Boolean);
+  const active = [
+    filter.status,
+    filter.assignee,
+    filter.waitingFor && "Waiting for @" + filter.waitingFor,
+    filter.parent,
+  ].filter(Boolean);
   function focus(selector: string) {
     const origin = document.activeElement;
     requestAnimationFrame(() => {
@@ -239,6 +255,7 @@ export function Workspace({
           ? queue
           : (selected?.queue ?? queue),
       owners,
+      replyModes,
       task:
         mode === "queues" || mode === "new" || mode === "filters"
           ? undefined
@@ -305,6 +322,7 @@ export function Workspace({
   async function write<T>(
     action: () => Promise<T>,
     success: (result: T) => void,
+    conflict?: string,
   ) {
     if (locked || writing.current) return;
     writing.current = true;
@@ -316,10 +334,18 @@ export function Workspace({
       success(result);
       return result;
     } catch (e) {
+      if (
+        conflict &&
+        e instanceof RpcError &&
+        diagnosticFields(e.data).Code === "tasks.conflict"
+      ) {
+        warn(conflict);
+        return;
+      }
       if (modal === "queues" || modal === "access") {
         show(undefined);
         warn(
-          "Some changes may have been saved. Reopen the panel to review current permissions. " +
+          "Some changes may have been saved. Reopen the panel to review current settings. " +
             (e instanceof Error ? e.message : ""),
         );
         return;
@@ -394,7 +420,12 @@ export function Workspace({
       const before = dialog!.owners[prefix];
       if (JSON.stringify(before) !== JSON.stringify(owners[prefix]))
         throw Error("Queue ownership changed.");
+      const initialMode = dialog!.replyModes[prefix];
+      if (change.replyMode && initialMode !== replyModes[prefix])
+        throw Error("Reply automation changed.");
       if (!before) await api.queueCreate({ queue: prefix });
+      if (change.replyMode && change.replyMode !== (initialMode ?? "semi"))
+        await api.queueMode({ queue: prefix, reply_mode: change.replyMode });
       await changeGrants(
         before ?? [],
         change.owners[prefix],
@@ -468,6 +499,18 @@ export function Workspace({
       agents={agents}
       disabled={locked}
       message=""
+      dismiss={(name) =>
+        void write(
+          () =>
+            api.dismiss({
+              key: selected.key,
+              version: selected.version,
+              waiting_for: name,
+            }),
+          () => notify(`Dismissed request for @${name} on ${selected.key}.`),
+          "Task changed. Review the latest requests before dismissing.",
+        )
+      }
       open={open}
       assign={(agent) =>
         void write(
@@ -522,7 +565,8 @@ export function Workspace({
         <Conversation
           key={selected.key}
           loaded={!!entries}
-          notes={(entries ?? []).map(({ author, created, text }) => ({
+          notes={(entries ?? []).map(({ id, author, created, text }) => ({
+            id,
             author,
             time: new Date(created).toLocaleTimeString([], {
               hour: "2-digit",
@@ -756,6 +800,7 @@ export function Workspace({
             task={original}
             queue={dialog.queue}
             owners={dialog.owners}
+            replyModes={dialog.replyModes}
             access={original ? { [original.key]: original.access ?? [] } : {}}
             close={close}
             disabled={locked || !!missing}

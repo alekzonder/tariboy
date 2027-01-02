@@ -12,12 +12,13 @@ import type { SchemaTasksItemsTask } from "@tariboy/tasks-client";
 export type Task = Pick<
   SchemaTasksItemsTask,
   "key" | "title" | "priority" | "assignee" | "description" | "queue"
-> & {
-  parent?: string;
-  importance?: number | bigint;
-  version?: bigint;
-  status: string;
-};
+> &
+  Partial<Pick<SchemaTasksItemsTask, "waiting_for" | "reply_requests">> & {
+    parent?: string;
+    importance?: number | bigint;
+    version?: bigint;
+    status: string;
+  };
 
 export const priorities = ["P0", "P1", "P2", "P3"];
 
