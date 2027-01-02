@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -109,14 +110,12 @@ func (q *transaction) comment(task Task, in Input, mentions []Actor) (Comment, e
 	if c.ID, err = r.LastInsertId(); err != nil {
 		return c, err
 	}
-	if len(task.WaitingFor) > 0 {
-		instance := q.actor.Instance
-		if q.actor.Operator {
-			instance = ""
-		}
-		if err = q.clearReplies(goqu.Ex{"key": task.Key, "instance": instance}); err != nil {
-			return c, err
-		}
+	if len(mentions) == 0 && !slices.Contains(task.WaitingFor, c.Author) {
+		return c, q.event(task, "commented", c.ID)
+	}
+	revoked, err := q.clearCommentReplies(task, mentions)
+	if err != nil {
+		return c, err
 	}
 	for _, recipient := range mentions {
 		if recipient.Name != "" && recipient.Instance == "" {
@@ -132,16 +131,16 @@ func (q *transaction) comment(task Task, in Input, mentions []Actor) (Comment, e
 			}
 		}
 	}
-	if len(mentions) > 0 || len(task.WaitingFor) > 0 {
-		task, err = q.finishReplies(task)
-		if err != nil {
-			return c, err
-		}
-		if _, err = encodeResult(task, writeReserve); err != nil {
+	updated, err := q.finishReplies(task, revoked)
+	if err != nil {
+		return c, err
+	}
+	if updated.Version != task.Version || !slices.Equal(updated.Access, task.Access) {
+		if _, err = encodeResult(updated, writeReserve); err != nil {
 			return c, err
 		}
 	}
-	return c, q.event(task, "commented", c.ID)
+	return c, q.event(updated, "commented", c.ID)
 }
 
 func clipped(s string, limit int) string {
