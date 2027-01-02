@@ -53,6 +53,18 @@ type State = {
   confirmed?: CoreThreadGetResult;
 };
 
+function canReadHistory(thread: CoreThreadGetResult) {
+  if (!thread.session_id) return false;
+  if (thread.history !== "unknown") return thread.history === "supported";
+  // Core rechecks static capabilities when reading a finished agent session.
+  return (
+    thread.harness === "codex" ||
+    (!!thread.agent &&
+      !thread.run_id &&
+      (!thread.execution_mode || thread.execution_mode === "session"))
+  );
+}
+
 export function createConversation(
   id: string,
   source: ConversationSource,
@@ -319,13 +331,7 @@ export function createConversation(
         ) {
           // A rejected launch never opened a session or published messages.
           missed = false;
-        } else if (
-          !thread.session_id ||
-          !(
-            thread.history === "supported" ||
-            (thread.harness === "codex" && thread.history === "unknown")
-          )
-        ) {
+        } else if (!canReadHistory(thread)) {
           if (thread.status !== "new") notice = "Native history unavailable.";
         } else {
           if (!state.ids.length && !state.isLoading)

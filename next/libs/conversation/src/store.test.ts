@@ -273,6 +273,30 @@ test("the initial replay waits for history instead of briefly showing replies wi
   view.unmount();
 });
 
+test.each(["opencode", "claude"])(
+  "%s loads history for completed agent sessions with unknown support",
+  async (harness) => {
+    const { source, ack, history, unsubscribe } = setup();
+    source.get.mockResolvedValue({
+      ...thread,
+      harness,
+      agent: "worker",
+      execution_mode: "session",
+      status: "completed",
+      run_id: "",
+      request_id: "",
+      history: "unknown",
+    });
+    const view = renderHook(() => useConversation(ref, source));
+    await act(async () => ack.resolve(unsubscribe));
+    await act(async () => history.resolve([event("user", "prompt", 1)]));
+    expect(
+      Array.from(view.result.current.items.values(), (e) => e.Text),
+    ).toEqual(["prompt"]);
+    view.unmount();
+  },
+);
+
 test("an OpenCode conversation opened mid-turn loads native history when idle", async () => {
   const { source, ack, history, unsubscribe, emit } = setup();
   const active = { ...thread, harness: "opencode" };
