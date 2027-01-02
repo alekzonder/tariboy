@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -250,6 +251,7 @@ func TestReplySizeRollback(t *testing.T) {
 func TestReplyReadLongerLevel(t *testing.T) {
 	s := setup(t)
 	task := create(t, s, "", "")
+	run(t, s, customer, "comment", Input{Key: task.Key, Text: "@alice"})
 	task = run(t, s, customer, "access", Input{Key: task.Key, Operation: "add", Agent: "bob"}).(Task)
 	data, err := encodeResult(task, writeReserve)
 	if err != nil {
@@ -260,6 +262,50 @@ func TestReplyReadLongerLevel(t *testing.T) {
 	if got := show(t, s, bob, task.Key); got.Level != "comment" || got.Description != description {
 		t.Fatal(got.Level)
 	}
+	run(t, s, bob, "comment", Input{Key: task.Key, Text: "plain"})
+	run(t, s, bob, "comment", Input{Key: task.Key, Text: "@alice again"})
 	description += "x"
 	denied(t, s, customer, "update", Input{Key: task.Key, Version: task.Version + 1, Description: &description}, rpckit.ErrTooLarge)
+}
+
+func TestReplyReusedNameBeforeRemoval(t *testing.T) {
+	for _, text := range []string{"@bob", "@alice @bob", "replacement comments"} {
+		t.Run(text, func(t *testing.T) {
+			s := setup(t)
+			run(t, s, customer, "queue-mode", Input{Queue: "DEV", ReplyMode: "automatic"})
+			task := create(t, s, "", "")
+			run(t, s, customer, "comment", Input{Key: task.Key, Text: "@bob"})
+			replacement := Actor{Name: "bob", Instance: "new"}
+			resolve := s.Resolve
+			s.Resolve = func(ctx context.Context, name string) (string, error) {
+				if name == replacement.Name {
+					return replacement.Instance, nil
+				}
+				return resolve(ctx, name)
+			}
+			if text == "replacement comments" {
+				run(t, s, customer, "access", Input{Key: task.Key, Agent: "bob", Operation: "add"})
+			} else {
+				c := run(t, s, customer, "comment", Input{Key: task.Key, Text: text}).(Comment)
+				got := show(t, s, customer, task.Key)
+				want := []string{"bob"}
+				if text == "@alice @bob" {
+					want = []string{"alice", "bob"}
+				}
+				if got.Version != 3 || !slices.Equal(got.WaitingFor, want) || got.ReplyRequests[len(want)-1].CommentID != c.ID {
+					t.Fatal(got)
+				}
+				if err := s.Remove(t.Context(), bob); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run(t, s, replacement, "comment", Input{Key: task.Key, Text: "ok"})
+			if text == "@alice @bob" {
+				run(t, s, alice, "comment", Input{Key: task.Key, Text: "ok"})
+			}
+			if got := show(t, s, customer, task.Key); got.Status != "waiting" || len(got.WaitingFor) != 0 {
+				t.Fatal(got)
+			}
+		})
+	}
 }

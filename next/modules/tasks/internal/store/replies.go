@@ -74,8 +74,40 @@ func (q *transaction) explicitStatus(task Task, status string, values goqu.Recor
 	return nil
 }
 
+// Host identities can change before the old agent's removal event arrives.
+func (q *transaction) clearCommentReplies(task Task, mentions []Actor) (int, error) {
+	revoked := 0
+	for _, agent := range append(mentions, q.actor) {
+		if agent.Operator || agent.Instance == "" {
+			continue
+		}
+		if _, found := slices.BinarySearch(task.WaitingFor, agent.author()); !found {
+			continue
+		}
+		result, err := q.Delete("reply_requests").Prepared(true).
+			Where(goqu.Ex{"key": task.Key, "recipient": agent.author()}, goqu.C("instance").Neq(agent.Instance)).
+			Executor().ExecContext(q.ctx)
+		if err != nil {
+			return 0, err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		revoked += int(n)
+	}
+	if !slices.Contains(task.WaitingFor, q.actor.author()) {
+		return revoked, nil
+	}
+	instance := q.actor.Instance
+	if q.actor.Operator {
+		instance = ""
+	}
+	return revoked, q.clearReplies(goqu.Ex{"key": task.Key, "instance": instance})
+}
+
 // Only the final set matters: a reply can ask another person in the same comment.
-func (q *transaction) finishReplies(task Task) (Task, error) {
+func (q *transaction) finishReplies(task Task, revoked int) (Task, error) {
 	before := task.ReplyRequests
 	task, err := q.get(task.Key)
 	if err != nil || slices.Equal(before, task.ReplyRequests) {
@@ -88,17 +120,20 @@ func (q *transaction) finishReplies(task Task) (Task, error) {
 	task.Version++
 	task.Updated = timestamp()
 	values := goqu.Record{"version": task.Version, "updated": task.Updated}
-	if len(before) == 0 && mode == "automatic" && canPause(task.Status) {
+	// Losing the last recipient ends the old wait without counting as a reply.
+	hadRequests := len(before) > revoked
+	hasRequests := len(task.WaitingFor) > 0
+	if !hadRequests || !hasRequests {
+		values["return_status"] = nil
+	}
+	if !hadRequests && hasRequests && mode == "automatic" && canPause(task.Status) {
 		values["status"], values["return_status"] = "waiting", task.Status
 		if err = q.releaseGoal(task.Instance, task.Key); err != nil {
 			return Task{}, err
 		}
 	}
-	if len(task.WaitingFor) == 0 {
-		values["return_status"] = nil
-		if task.Status == "waiting" && mode != "manual" {
-			values["status"] = goqu.COALESCE(goqu.C("return_status"), goqu.C("status"))
-		}
+	if hadRequests && !hasRequests && task.Status == "waiting" && mode != "manual" {
+		values["status"] = goqu.COALESCE(goqu.C("return_status"), goqu.C("status"))
 	}
 	_, err = q.Update("tasks").Prepared(true).Set(values).Where(goqu.Ex{"key": task.Key}).Executor().ExecContext(q.ctx)
 	if err != nil {
@@ -117,7 +152,7 @@ func (q *transaction) dismiss(task Task, in Input) (Task, error) {
 	if err := q.clearReplies(goqu.Ex{"key": task.Key, "recipient": in.WaitingFor}); err != nil {
 		return Task{}, err
 	}
-	updated, err := q.finishReplies(task)
+	updated, err := q.finishReplies(task, 0)
 	if err != nil {
 		return Task{}, err
 	}
