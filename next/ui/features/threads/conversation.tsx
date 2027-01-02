@@ -55,6 +55,7 @@ import {
   threadGet,
   useSeen,
 } from "./api";
+import { harnessName } from "./session";
 import { ActionError, Permissions, type DecisionActions } from "./permissions";
 import {
   useFiles,
@@ -674,12 +675,6 @@ function Feed({
   );
 }
 
-const harnessNames: Record<string, string> = {
-  codex: "Codex",
-  claude: "Claude Code",
-  opencode: "OpenCode",
-};
-
 export function ConversationView({
   placeholder,
   uploading,
@@ -726,7 +721,7 @@ export function ConversationView({
     thread.model || "Default model",
     thread.effort || "Default effort",
   ].join(" · ");
-  const harness = harnessNames[thread.harness] ?? thread.harness;
+  const harness = harnessName(thread.harness);
   const waiting = permissions.length > 0 || thread.status === "permission";
   const starting = thread.status === "starting";
   const stopping = cancelling || thread.status === "cancelling";

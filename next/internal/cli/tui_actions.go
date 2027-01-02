@@ -201,10 +201,6 @@ func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 	return nil
 }
 
-func canFork(t core.Thread) bool {
-	return t.Harness == "codex" && t.SessionID != "" && t.Status != "lost" && (t.RunID == "" || t.Agent == "" && t.Status == "ready")
-}
-
 func archiveAction(t core.Thread) string {
 	if t.ArchivedAt != "" {
 		return "thread restore"
@@ -234,7 +230,7 @@ func (m *workspace) threadActions(t core.Thread) (items, more []choice, remove s
 	if t.CanReadHistory() {
 		items = append(items, m.action("thread history", t.ID))
 	}
-	if canFork(t) {
+	if t.CanFork {
 		fork := m.action("thread fork", t.ID)
 		if t.Agent != "" && m.threadAgent(t.Agent).SessionPolicy == "fresh" {
 			fork.label = "Continue"
@@ -370,7 +366,7 @@ func (m *workspace) iterationActions(it core.Iteration, running bool) []choice {
 	}
 	add("iteration logs", "iteration get")
 	if running {
-		if it.ExecutionMode == "tmux" || it.ExecutionMode == "session" && it.Harness != "claude" {
+		if harnesskit.CanSendIteration(it.Harness, it.ExecutionMode) {
 			add("iteration send")
 		}
 		add("iteration cancel")

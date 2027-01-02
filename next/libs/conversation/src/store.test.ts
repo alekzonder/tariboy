@@ -273,33 +273,29 @@ test("the initial replay waits for history instead of briefly showing replies wi
   view.unmount();
 });
 
-test.each(["opencode", "claude"])(
-  "%s loads history for completed agent sessions with unknown support",
-  async (harness) => {
-    const { source, ack, history, unsubscribe } = setup();
-    source.get.mockResolvedValue({
-      ...thread,
-      harness,
-      agent: "worker",
-      execution_mode: "session",
-      status: "completed",
-      run_id: "",
-      request_id: "",
-      history: "unknown",
-    });
-    const view = renderHook(() => useConversation(ref, source));
-    await act(async () => ack.resolve(unsubscribe));
-    await act(async () => history.resolve([event("user", "prompt", 1)]));
-    expect(
-      Array.from(view.result.current.items.values(), (e) => e.Text),
-    ).toEqual(["prompt"]);
-    view.unmount();
-  },
-);
+test("reads history when allowed even with unknown native support", async () => {
+  const { source, ack, history, unsubscribe } = setup();
+  source.get.mockResolvedValue({
+    ...thread,
+    harness: "other",
+    history_action: "read",
+    status: "completed",
+    run_id: "",
+    request_id: "",
+    history: "unknown",
+  });
+  const view = renderHook(() => useConversation(ref, source));
+  await act(async () => ack.resolve(unsubscribe));
+  await act(async () => history.resolve([event("user", "prompt", 1)]));
+  expect(Array.from(view.result.current.items.values(), (e) => e.Text)).toEqual(
+    ["prompt"],
+  );
+  view.unmount();
+});
 
-test("an OpenCode conversation opened mid-turn loads native history when idle", async () => {
+test("a conversation opened mid-turn loads native history when idle", async () => {
   const { source, ack, history, unsubscribe, emit } = setup();
-  const active = { ...thread, harness: "opencode" };
+  const active = { ...thread, history_action: "wait" };
   const view = renderHook(
     (current: CoreThreadGetResult) =>
       useConversation({ ...ref, current }, source),
@@ -309,7 +305,12 @@ test("an OpenCode conversation opened mid-turn loads native history when idle", 
   emit(event("message", "working", 1));
   expect(view.result.current.isLoading).toBe(false);
   expect(source.history).not.toHaveBeenCalled();
-  view.rerender({ ...active, status: "ready", request_id: "" });
+  view.rerender({
+    ...active,
+    status: "ready",
+    request_id: "",
+    history_action: "read",
+  });
   await act(async () => history.resolve([event("user", "older", 1)]));
   expect(Array.from(view.result.current.items.values(), (e) => e.Text)).toEqual(
     ["older", "working"],
@@ -321,7 +322,7 @@ test("switching to a starting thread waits for a readable session and keeps live
   const { source, ack, history, unsubscribe } = setup();
   const starting = {
     ...thread,
-    harness: "opencode",
+    history_action: "wait",
     status: "starting",
     updated_at: "old",
     request_id: "",
@@ -343,6 +344,7 @@ test("switching to a starting thread waits for a readable session and keeps live
   expect(source.history).not.toHaveBeenCalled();
   view.rerender({
     ...starting,
+    history_action: "read",
     status: "ready",
     updated_at: "new",
     effort: "high",
@@ -587,12 +589,12 @@ test("live deltas stream before the newest page arrives and merge with its snaps
 });
 
 test.each(["cached", "busy"])(
-  "an older OpenCode page during a turn is %s",
+  "an older page during an exclusive turn is %s",
   async (mode) => {
     const { source, ack, unsubscribe } = setup();
     const idle = {
       ...thread,
-      harness: "opencode",
+      history_action: "read",
       status: "ready",
       request_id: "",
     };
@@ -615,7 +617,12 @@ test.each(["cached", "busy"])(
       { initialProps: idle },
     );
     await act(async () => ack.resolve(unsubscribe));
-    rerender({ ...idle, request_id: "busy", status: "generating" });
+    rerender({
+      ...idle,
+      history_action: "wait",
+      request_id: "busy",
+      status: "generating",
+    });
     await act(async () => result.current.loadOlder?.());
     expect(historyPage).toHaveBeenCalledTimes(2);
     if (mode === "busy") {

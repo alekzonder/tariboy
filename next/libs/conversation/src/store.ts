@@ -53,18 +53,6 @@ type State = {
   confirmed?: CoreThreadGetResult;
 };
 
-function canReadHistory(thread: CoreThreadGetResult) {
-  if (!thread.session_id) return false;
-  if (thread.history !== "unknown") return thread.history === "supported";
-  // Core rechecks static capabilities when reading a finished agent session.
-  return (
-    thread.harness === "codex" ||
-    (!!thread.agent &&
-      !thread.run_id &&
-      (!thread.execution_mode || thread.execution_mode === "session"))
-  );
-}
-
 export function createConversation(
   id: string,
   source: ConversationSource,
@@ -105,6 +93,7 @@ export function createConversation(
       publish({ thread: current });
     if (
       current &&
+      current.history_action !== "wait" &&
       !current.request_id &&
       current.status !== "starting" &&
       whenIdle &&
@@ -222,8 +211,7 @@ export function createConversation(
           notice: "History changed. Reload the page to read earlier messages.",
         });
       } else if (
-        watched?.harness === "opencode" &&
-        watched.request_id &&
+        watched?.history_action === "wait" &&
         (failure?.data?.error?.code === "thread.busy" ||
           failure?.message === "Session busy")
       ) {
@@ -314,11 +302,7 @@ export function createConversation(
           publish({ isLoading: false, older: older ? "ready" : undefined });
           return;
         }
-        if (
-          thread.status === "starting" ||
-          (thread.harness === "opencode" &&
-            (thread.request_id || (thread.agent && thread.run_id)))
-        ) {
+        if (thread.status === "starting" || thread.history_action === "wait") {
           whenIdle = () =>
             void refresh(true, undefined, thread.status === "starting");
           if (!history.size && thread.session_id)
@@ -331,7 +315,11 @@ export function createConversation(
         ) {
           // A rejected launch never opened a session or published messages.
           missed = false;
-        } else if (!canReadHistory(thread)) {
+        } else if (
+          thread.history_action === "unavailable" ||
+          (!thread.history_action &&
+            (!thread.session_id || thread.history !== "supported"))
+        ) {
           if (thread.status !== "new") notice = "Native history unavailable.";
         } else {
           if (!state.ids.length && !state.isLoading)

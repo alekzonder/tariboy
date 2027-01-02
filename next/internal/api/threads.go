@@ -89,7 +89,7 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 	return errors.Join(
 		bind(a, "core.harness.list", "List built-in session harnesses", "", "", func(ctx context.Context, _ struct{}) ([]harnesskit.Capabilities, error) {
 			var result []harnesskit.Capabilities
-			for _, name := range []string{"claude", "codex", "opencode"} {
+			for _, name := range harnesskit.Names(true) {
 				c, err := (harnesskit.Config{Harness: name, Env: discovery.environment()}).PermissionCatalog(ctx)
 				if err != nil {
 					return nil, err

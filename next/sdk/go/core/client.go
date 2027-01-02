@@ -408,6 +408,7 @@ type SchemaCoreThreadThread struct {
 	Agent          *string                     `json:"agent,omitempty"`
 	AgentInstance  *string                     `json:"agent_instance,omitempty"`
 	ArchivedAt     *string                     `json:"archived_at,omitempty"`
+	CanFork        *bool                       `json:"can_fork,omitempty"`
 	CreatedAt      string                      `json:"created_at"`
 	Cwd            string                      `json:"cwd"`
 	Digest         *string                     `json:"digest,omitempty"`
@@ -417,6 +418,7 @@ type SchemaCoreThreadThread struct {
 	Harness        string                      `json:"harness"`
 	HarnessOptions *map[string]json.RawMessage `json:"harness_options,omitempty"`
 	History        string                      `json:"history"`
+	HistoryAction  *string                     `json:"history_action,omitempty"`
 	Id             string                      `json:"id"`
 	IterationId    *string                     `json:"iteration_id,omitempty"`
 	LastRunId      *string                     `json:"last_run_id,omitempty"`
@@ -432,6 +434,7 @@ type SchemaCoreThreadThread struct {
 	RunId          *string                     `json:"run_id,omitempty"`
 	SessionId      *string                     `json:"session_id,omitempty"`
 	Status         string                      `json:"status"`
+	Steering       *string                     `json:"steering,omitempty"`
 	Title          *string                     `json:"title,omitempty"`
 	UpdatedAt      string                      `json:"updated_at"`
 }

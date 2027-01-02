@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
 func define[P any](path, summary, args, watch string) (ck.Command, error) {
@@ -135,7 +136,7 @@ func commandDetails(path string) (desc, suffix, related string, flags []ck.Optio
 		mode := "Run directly, in tmux or via a native session"
 		interactive := "Select tmux (1) or exec (0)"
 		image := ck.Flag("image").Help("Image reference to pin")
-		harness := ck.Flag("harness").Enum("claude", "codex", "cursor", "opencode", "stub").Help("Program used to run iterations")
+		harness := ck.Flag("harness").Enum(harnesskit.Names(false)...).Help("Program used to run iterations")
 		desc, suffix = "Save settings for the next run. Restore incompatible persistent settings or explicitly reset the session. Use --prompt '' to clear instructions or --capability [] to revoke grants immediately.", " --effort low"
 		if path == "agent.create" {
 			mode = "Default to session when supported, otherwise exec"

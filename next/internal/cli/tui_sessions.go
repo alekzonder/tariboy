@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"io"
 	"maps"
 	"path/filepath"
@@ -351,10 +350,10 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 func (m *workspace) threadOutput(out core.IterationOutput) string {
 	text := strings.TrimRight(out.Text, "\n")
 	th, _ := m.current().settings.(core.Thread)
-	if th.ExecutionMode == "exec" && th.Harness == "codex" {
+	if th.ExecutionMode == "exec" && harnesskit.Rules(th.Harness).StructuredExec {
 		m.events = nil
 		if out.Status == "completed" {
-			m.events = codexExecMessages(text)
+			m.events = harnesskit.ExecMessages(text)
 			if len(m.events) > 0 {
 				return rawJournal
 			}
@@ -409,7 +408,7 @@ func (m *workspace) destination() (string, map[string]string) {
 		if m.iteration.Reason == "canceled" {
 			return "", nil
 		}
-		if m.iteration.ExecutionMode == "session" && m.iteration.Harness != "claude" || m.iteration.ExecutionMode == "tmux" {
+		if harnesskit.CanSendIteration(m.iteration.Harness, m.iteration.ExecutionMode) {
 			return "iteration send", map[string]string{"id": m.iteration.ID}
 		}
 		return "", nil
@@ -456,7 +455,7 @@ func (m *workspace) threadDestination(th core.Thread) (string, map[string]string
 		}
 		p["run_id"] = th.RunID
 	case th.Agent != "" || th.Status == "generating" || th.Status == "permission":
-		if th.Harness == "claude" || th.RunID == "" || th.RequestID == "" {
+		if !harnesskit.Rules(th.Harness).MaySteer || th.RunID == "" || th.RequestID == "" {
 			return "", nil
 		}
 		p["run_id"], p["request_id"] = th.RunID, th.RequestID
@@ -597,31 +596,13 @@ func deliveryNotice(err error) string {
 }
 
 func (a *agentView) renderExec() {
-	if a.it.ExecutionMode != "exec" || a.it.Harness != "codex" {
+	if a.it.ExecutionMode != "exec" || !harnesskit.Rules(a.it.Harness).StructuredExec {
 		return
 	}
-	if messages := codexExecMessages(a.text); len(messages) > 0 {
+	if messages := harnesskit.ExecMessages(a.text); len(messages) > 0 {
 		a.text = iterationHeader(a.it) + rawJournal
 		a.events = messages
 	}
 }
 
 const rawJournal = "F2 · View logs for raw journal\n"
-
-func codexExecMessages(text string) timeline {
-	var messages timeline
-	for line := range strings.SplitSeq(text, "\n") {
-		_, raw, ok := strings.Cut(line, "[stdout] ")
-		if !ok {
-			continue
-		}
-		var frame struct {
-			Type string
-			Item struct{ Type, Text string }
-		}
-		if json.Unmarshal([]byte(raw), &frame) == nil && frame.Type == "item.completed" && frame.Item.Type == "agent_message" && frame.Item.Text != "" {
-			messages = append(messages, harnesskit.Event{Kind: "message", Text: frame.Item.Text})
-		}
-	}
-	return messages
-}

@@ -60,7 +60,7 @@ func (s *Threads) ForkWithAttachments(ctx context.Context, id, prompt string, fi
 		defer s.busy.Delete(result.ID)
 		return s.openThread(ctx, &result, "", source.SessionID, nil)
 	})
-	return result, err
+	return result.withActions(), err
 }
 
 func (s *Threads) forkAgent(ctx context.Context, source Thread, prompt string, file AgentAttachment) (Thread, error) {

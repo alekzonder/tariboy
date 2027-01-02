@@ -221,6 +221,15 @@ On a gap or disconnect refresh `core.thread.get` and available native
 a watcher from waking an unloaded session. History can overlap recent
 events. Never replay a send automatically.
 
+HarnessKit supplies the thread's `history_action`. For `read`, request a
+page even when static `history` support is `unknown`. For `wait`, keep
+showing live events and retry when the thread becomes readable. For
+`unavailable`, skip replay. A completed agent session can check support
+again when it reads history. Offer branching only for a thread with `can_fork`
+when its agent settings still match. The live shim reports `steering` for the
+current session. Offer follow-ups during an agent turn only when it is
+`supported` and the turn has a request ID.
+
 ### Paged history
 
 Core API 1.14 adds `core.thread.history-page`. Send the thread `id` and

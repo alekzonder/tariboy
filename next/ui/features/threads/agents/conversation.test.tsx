@@ -83,6 +83,8 @@ const thread: CoreThreadGetResult = {
   cwd: "/repo",
   harness: "codex",
   history: "supported",
+  steering: "supported",
+  can_fork: true,
   resume: "supported",
 };
 function setup(value: AgentRow["value"] = { agent }) {
@@ -266,6 +268,22 @@ test("first task has the shared composer without loading a nonexistent thread", 
     prompt: "",
   });
 });
+test("a session without fork support offers no branch action", async () => {
+  const app = setup({
+    agent: { ...agent, session_policy: "fresh" },
+    latest: iteration("42"),
+  });
+  app.state.thread = {
+    ...thread,
+    run_id: undefined,
+    request_id: undefined,
+    can_fork: false,
+  };
+  app.update();
+  await screen.findByText("live conversation");
+  expect(screen.queryByText("Branch from here")).toBeNull();
+});
+
 test("continue from here forks the selected thread without starting a second run", async () => {
   const app = setup({ agent, latest: iteration("42") });
   click(/Threads: Latest/);
@@ -497,11 +515,20 @@ test("viewing run logs leaves the full thread in place", async () => {
     app.reads.mock.calls.some(([m]) => m === "core.iteration.history"),
   ).toBe(false);
 });
+test("an unsupported steering flag disables live input regardless of harness", async () => {
+  const app = setup(running);
+  app.state.thread = { ...thread, steering: "unsupported" };
+  app.update();
+  await screen.findByText("live conversation");
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
+
 test("Claude can approve but cannot steer", async () => {
   const app = setup(running);
   app.state.thread = {
     ...thread,
     harness: "claude",
+    steering: "unsupported",
     permissions: [permission],
   };
   app.update();
@@ -513,7 +540,13 @@ test("Claude can approve but cannot steer", async () => {
 
 test("live OpenCode output never waits for exclusive history while the turn opens", async () => {
   const app = setup();
-  app.state.thread = { ...thread, harness: "opencode", request_id: undefined };
+  app.state.thread = {
+    ...thread,
+    harness: "opencode",
+    history_action: "wait",
+    steering: "unknown",
+    request_id: undefined,
+  };
   app.row.value = { ...running, agent: { ...agent, harness: "opencode" } };
   app.update();
   await screen.findByText(/Waiting for an iteration/);

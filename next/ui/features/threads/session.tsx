@@ -46,10 +46,13 @@ function capitalize(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-export function harnessName(value: string) {
-  if (value === "claude") return "Claude Code";
-  if (value === "opencode") return "OpenCode";
-  return capitalize(value);
+const harnessNames = new Map([
+  ["claude", "Claude Code"],
+  ["opencode", "OpenCode"],
+]);
+
+export function harnessName(value = "") {
+  return harnessNames.get(value) ?? capitalize(value);
 }
 
 type Params = {

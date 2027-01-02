@@ -65,7 +65,7 @@ func (s *Threads) snapshot(ctx context.Context, t *Thread) error {
 		return harnesskit.ErrInvalid
 	}
 	t.Status, t.Reason, t.SessionID = r.State, r.Outcome, r.SessionID
-	t.Resume, t.History = r.Resume, r.History
+	t.Resume, t.History, t.Steering = r.Resume, r.History, r.Steering
 	t.RequestID, t.Permissions = r.RequestID, r.Permissions
 	if r.NativeTitle != nil {
 		t.NativeTitle = *r.NativeTitle

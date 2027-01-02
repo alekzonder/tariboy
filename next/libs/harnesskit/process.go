@@ -2,11 +2,13 @@ package harnesskit
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -232,3 +234,22 @@ func (p *process) Cancel() error {
 	return nil
 }
 func (p *process) Close() error { p.Cancel(); <-p.done; return nil }
+
+// ExecMessages decodes structured exec output from a timestamped journal.
+func ExecMessages(text string) []Event {
+	var messages []Event
+	for line := range strings.SplitSeq(text, "\n") {
+		_, raw, ok := strings.Cut(line, "[stdout] ")
+		if !ok {
+			continue
+		}
+		var frame struct {
+			Type string
+			Item struct{ Type, Text string }
+		}
+		if json.Unmarshal([]byte(raw), &frame) == nil && frame.Type == "item.completed" && frame.Item.Type == "agent_message" && frame.Item.Text != "" {
+			messages = append(messages, Event{Kind: "message", Text: frame.Item.Text})
+		}
+	}
+	return messages
+}

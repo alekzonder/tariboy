@@ -387,7 +387,8 @@ func TestTUICreatedProcessBeforeList(t *testing.T) {
 func TestTUIContinueFreshThread(t *testing.T) {
 	m := navModel(t)
 	var th core.Thread
-	th.ID, th.Agent, th.Harness, th.ExecutionMode, th.SessionID, th.Status = "thread_a", "bob", "codex", "session", "native", "completed"
+	th.ID, th.Agent, th.ExecutionMode, th.SessionID, th.Status = "thread_a", "bob", "session", "native", "completed"
+	th.CanFork = true
 	var a core.Agent
 	a.Name, a.SessionPolicy = "bob", "fresh"
 	m.sessions = []sessionRow{threadRow(th), {target: target{"agent", "bob"}, settings: a}}

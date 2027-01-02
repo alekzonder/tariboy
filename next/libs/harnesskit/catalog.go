@@ -90,6 +90,19 @@ var commands = map[string][]string{
 	"opencode": {"opencode", "acp"},
 }
 
+// Names lists the built-in harnesses for session mode or all modes.
+func Names(sessionOnly bool) []string {
+	names := make([]string, 0, len(commands)+2)
+	for name := range commands {
+		names = append(names, name)
+	}
+	if !sessionOnly {
+		names = append(names, "cursor", "stub")
+	}
+	slices.Sort(names)
+	return names
+}
+
 func Inspect(ctx context.Context, name string) (Capabilities, error) {
 	if err := ctx.Err(); err != nil {
 		return Capabilities{}, err
@@ -169,7 +182,7 @@ func (c Config) Catalog() (Capabilities, error) {
 		return processCatalog(caps), nil
 	}
 	caps.OfflineHistory = name != "opencode"
-	caps.ExclusiveHistory = name == "opencode"
+	caps.ExclusiveHistory = Rules(name).ExclusiveHistory
 	caps.RequiresProxyModel = name == "opencode"
 	caps.AcceptsOnStart = name == "codex"
 	if name == "opencode" {
