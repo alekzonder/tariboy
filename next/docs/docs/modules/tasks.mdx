@@ -37,7 +37,7 @@ Choose **Create queue** on an empty server or **Manage queues** in the sidebar.
 Use **New task** for a root and **Add subtask** inside a task. Open a row
 to assign work, change status or post a comment. The actions menu contains
 **Edit task**, **Move branch** and **Branch access**. Use **Filters** to
-narrow the list by status, assignee or parent. On narrow screens use
+narrow the list by status, assignee, reply recipient or parent. On narrow screens use
 **Back to queue** to return to the list.
 
 Open an existing agent’s **Agent settings → Task goal** to pin an eligible
@@ -166,6 +166,15 @@ Tasks API 1.3 tracks replies independently of status. A comment on a task
 clears the request for its author, then requests replies from everyone it
 mentions. If Alice replies and mentions Bob, the task stays paused for Bob.
 Reading or acknowledging Mail does not count as a reply.
+
+In Workbench the queue shows outstanding recipients below each task title.
+Choose **Filters → Waiting for** to find tasks awaiting a specific reply.
+Add **Status → Waiting** to limit the results to paused tasks. Open a task
+and select the comment number under **Waiting for replies** to read the
+original question. Use the × beside a recipient to dismiss that request.
+
+To change how replies affect status, open **Manage queues**, choose a queue,
+set **Reply automation** and select **Save queue**.
 
 ```sh
 ttasks list --status waiting --waiting-for customer
