@@ -1,0 +1,46 @@
+schema_version: 4
+from: ../basic-with-tasks
+skills:
+  - dir: ../../skills/cli-text
+  - dir: ../../skills/writing-style
+  - git: https://github.com/AminBlg/SimpleEnglish.git
+    path: skills/simple-english
+  - git: https://github.com/loadkpi/simplified-technical-russian-skill.git
+    path: .
+  - git: https://github.com/DietrichGebert/ponytail.git
+    path: skills/ponytail
+  - git: https://github.com/obra/superpowers.git
+    path: skills/brainstorming
+  - git: https://github.com/obra/superpowers.git
+    path: skills/dispatching-parallel-agents
+  - git: https://github.com/obra/superpowers.git
+    path: skills/executing-plans
+  - git: https://github.com/obra/superpowers.git
+    path: skills/finishing-a-development-branch
+  - git: https://github.com/obra/superpowers.git
+    path: skills/receiving-code-review
+  - git: https://github.com/obra/superpowers.git
+    path: skills/requesting-code-review
+  - git: https://github.com/obra/superpowers.git
+    path: skills/subagent-driven-development
+  - git: https://github.com/obra/superpowers.git
+    path: skills/systematic-debugging
+  - git: https://github.com/obra/superpowers.git
+    path: skills/test-driven-development
+  - git: https://github.com/obra/superpowers.git
+    path: skills/using-git-worktrees
+  - git: https://github.com/obra/superpowers.git
+    path: skills/using-superpowers
+  - git: https://github.com/obra/superpowers.git
+    path: skills/verification-before-completion
+  - git: https://github.com/obra/superpowers.git
+    path: skills/writing-plans
+  - git: https://github.com/obra/superpowers.git
+    path: skills/writing-skills
+  - dir: ../../skills/developer-mode-request
+  - dir: ../../skills/developer-mode-flexible
+  - dir: ../../skills/github-pr-workflow
+prompts:
+  - file: ../../skills/cli-text/cli-text.md
+  - file: ../../skills/writing-style/writing-style.md
+  - file: ./instructions.md

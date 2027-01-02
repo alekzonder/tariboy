@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "entries": {
+    "git|https://github.com/AminBlg/SimpleEnglish.git|skills/simple-english|": {
+      "kind": "git",
+      "url": "https://github.com/AminBlg/SimpleEnglish.git",
+      "path": "skills/simple-english",
+      "commit": "1f90ffd6eb1de9f43b7e577c7eeeb89b38610639",
+      "sha256": "33e83f5b723ebd5d87b62cb07457d813892606fe23d11c73ea0117e45baa26d0"
+    },
+    "git|https://github.com/DietrichGebert/ponytail.git|skills/ponytail|": {
+      "kind": "git",
+      "url": "https://github.com/DietrichGebert/ponytail.git",
+      "path": "skills/ponytail",
+      "commit": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+      "sha256": "eca9273c51695d87ebdae553c55851c376222b4c25a513e14664c5717f7ca75c"
+    },
+    "git|https://github.com/loadkpi/simplified-technical-russian-skill.git|.|": {
+      "kind": "git",
+      "url": "https://github.com/loadkpi/simplified-technical-russian-skill.git",
+      "path": ".",
+      "commit": "6994651c03178d02431fe7f692fdb3c94a5ba825",
+      "sha256": "95e69e1d6463d6ffc285e3b6a1c9720422b6e346070c7d374d4e4866e6b2aa92"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/brainstorming|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/brainstorming",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "f0d5062141763299c3408dc4f058336a8426f326e9224bed3d4db9f3818135aa"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/dispatching-parallel-agents|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/dispatching-parallel-agents",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "f3fb3b1a06daf5b7e7812b9f65fffc2f0f2dc34ebc96589116441fc35f51dcb0"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/executing-plans|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/executing-plans",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "f0e5c18949a1c47d994c105531b03d60c9def4484a099e05b7602e51a7dd13be"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/finishing-a-development-branch|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/finishing-a-development-branch",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "a06c2d5c7ff9be5b1c5ac275fdd1f65e4918fae0a045a74ea4b6f2133f03222a"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/receiving-code-review|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/receiving-code-review",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "a30674eb0a3392f5431aac326243cf44490cd25e61900ccade801b4105903960"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/requesting-code-review|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/requesting-code-review",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "af556e077f5e8be8c5090419e770b1a82657d1f78f18e462e1897eb49af85bd0"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/subagent-driven-development|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/subagent-driven-development",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "b4095733e0e5f53c0ccff2d1cc673cb062076d776c7a1b93d66eeef915186c45"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/systematic-debugging|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/systematic-debugging",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "e32e1dbb2de2aff3edad100a8b4dcf260c766dfd0d0a1c0cd122090e14516586"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/test-driven-development|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/test-driven-development",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "825394c7c123a49e10146971616bf46238c925ab6ced9d14418ced8624532d92"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/using-git-worktrees|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/using-git-worktrees",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "d6c096bd997f73d80fdbc2b42761a50bbcc9601e37b34ceb106a114c68305565"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/using-superpowers|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/using-superpowers",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "df2cb7a081909acf12a009d2e1d5f9ebdce39663722816dd2dd099ed29387ddf"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/verification-before-completion|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/verification-before-completion",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "397e88a5fa94fff6862fc3568da1d83614df52c32f4dd27cc1da7560098cdf23"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/writing-plans|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/writing-plans",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "6590992bae6e657c675440709a02ea737cc2b1f4ff99ae7dcc6c4aa09f099fb2"
+    },
+    "git|https://github.com/obra/superpowers.git|skills/writing-skills|": {
+      "kind": "git",
+      "url": "https://github.com/obra/superpowers.git",
+      "path": "skills/writing-skills",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "sha256": "c8c62155d73704a0ba491c80340d0fac66e9fb7cf3587d2f186d44927cd6d21b"
+    }
+  }
+}

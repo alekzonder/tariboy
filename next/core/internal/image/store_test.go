@@ -2,6 +2,7 @@ package image
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -110,5 +111,41 @@ func TestInvalidReferencesLeaveTagsIntact(t *testing.T) {
 	list, err := s.List()
 	if err != nil || len(list) != 1 || list[0].Digest != built.Digest || !slices.Equal(list[0].Tags, []string{"latest", "stable"}) {
 		t.Fatalf("unexpected tags after failed transfers: %+v, %v", list, err)
+	}
+}
+
+func TestBuildGitSkillOffline(t *testing.T) {
+	home, src, repo := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	// Serve a disposable repository through Git's SSH transport without a network.
+	t.Setenv("TEST_REPO", repo)
+	t.Setenv("GIT_SSH_COMMAND", `sh -c 'exec git upload-pack "$TEST_REPO"'`)
+	t.Setenv("GIT_SSH_VARIANT", "ssh")
+	if err := os.WriteFile(filepath.Join(repo, "SKILL.md"), []byte("---\nname: hello\ndescription: Say hello\n---\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"add", "SKILL.md"}, {"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "hello"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s %v", args, out, err)
+		}
+	}
+	manifest := "schema_version: 4\nskills:\n  - git: ssh://git@example.invalid/demo\n    path: .\n"
+	if err := os.WriteFile(filepath.Join(src, "Tariboyfile.yaml"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := Store{Dir: filepath.Join(home, "images")}
+	first, err := s.Build(src, "demo", nil)
+	if err != nil || !slices.Equal(first.Skills, []string{"hello"}) {
+		t.Fatalf("initial build: %+v %v", first, err)
+	}
+	if _, err := os.Stat(filepath.Join(src, "tariboy-skills-lock.json")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	second, err := s.BuildContext(t.Context(), src, "demo", nil, true, nil)
+	if err != nil || second.Digest != first.Digest {
+		t.Fatalf("offline rebuild: %+v %v", second, err)
 	}
 }

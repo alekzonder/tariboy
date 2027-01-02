@@ -54,10 +54,22 @@ func TestReadRejectsBadFile(t *testing.T) {
 func TestPathFor(t *testing.T) {
 	home := paths.Home(t.TempDir())
 	writable := t.TempDir()
-	if got := PathFor(writable, home); got != filepath.Join(writable, Filename) {
+	if got := PathFor(writable, home); got != filepath.Join(writable, "tariboy-skills-lock.json") {
 		t.Fatalf("writable: %s", got)
 	}
 	if os.Geteuid() != 0 {
+		pinned := t.TempDir()
+		path := filepath.Join(pinned, Filename)
+		if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(pinned, 0555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(pinned, 0755) })
+		if got := PathFor(pinned, home); got != path {
+			t.Fatalf("ignored checked-in lock: %s", got)
+		}
 		ro := t.TempDir()
 		os.Chmod(ro, 0o555)
 		t.Cleanup(func() { os.Chmod(ro, 0o755) })

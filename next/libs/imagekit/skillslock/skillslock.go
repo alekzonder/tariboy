@@ -79,7 +79,7 @@ func validName(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\\\x00")
 }
 
-// Pin returns the tbox-lock.json record of a lock key, or nil to resolve the
+// Pin returns the tariboy-skills-lock.json record of a lock key, or nil to resolve the
 // key afresh.
 type Pin func(key string) *lock.Entry
 
@@ -87,7 +87,7 @@ type Pin func(key string) *lock.Entry
 type Restored struct {
 	// Dirs maps each skill name to the directory that holds it.
 	Dirs map[string]string
-	// Entries are the tbox-lock.json records of the github skills.
+	// Entries are the tariboy-skills-lock.json records of the github skills.
 	Entries map[string]lock.Entry
 	// Keys maps the directory of each github skill to its lock key.
 	Keys map[string]string

@@ -237,8 +237,8 @@ func validatePrompt(p PromptEntry) error {
 	return nil
 }
 
-// ForTbox drops capabilities and Tariboy-only entries.
-func (f *File) ForTbox() *File {
+// ForStandalone drops capabilities and Tariboy-only entries.
+func (f *File) ForStandalone() *File {
 	out := *f
 	out.Capabilities = []Capability{}
 	out.Skills = []SkillEntry{}

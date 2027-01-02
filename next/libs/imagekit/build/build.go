@@ -214,7 +214,7 @@ func (j *job) load(loaded *tfile.File) error {
 	}
 	j.f = loaded
 	if !j.opts.Tariboy {
-		j.f = loaded.ForTbox()
+		j.f = loaded.ForStandalone()
 	}
 	j.f.Remap = j.restore.remap()
 	if err := checkTariboyOnlyScopes(loaded, j.f); err != nil {

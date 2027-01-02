@@ -221,6 +221,13 @@ Reopen the result and check that the data survived. The Tasks store's
 Run the owning module's tests with `GOWORK=off go test ./...` and then
 `make check` from the workspace root.
 
+## Developer image test
+
+Run `bash scripts/shared-images-test.sh --developer` with Git and access to
+GitHub to build the pinned developer image in a fresh private store and
+verify the skill list, grants and direct prompt with a stub harness. The
+default checks test Git resolution against a disposable repository offline.
+
 ## Native MCP test
 
 Install Codex with App Server and OpenCode with ACP on PATH, plus Python 3

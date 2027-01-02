@@ -168,7 +168,7 @@ func (rs *restorer) lockEntries() map[string]lock.Entry {
 
 // prepareRestore sets up the restorer of a source that has a
 // skills-lock.json in its directory or in the Store root. With a resolver it
-// also opens tbox-lock.json, whose records pin the github skills.
+// also opens tariboy-skills-lock.json, whose records pin the github skills.
 func (j *job) prepareRestore() error {
 	sets, roots, err := readSkillLocks(j.dir, j.opts.StoreRoot)
 	if err != nil || len(sets) == 0 {
