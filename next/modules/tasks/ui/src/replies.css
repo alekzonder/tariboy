@@ -1,0 +1,45 @@
+.tariboy .tasks-demo {
+  .reply-row {
+    display: flex;
+    align-items: center;
+    gap: var(--tb-space-8);
+    flex-wrap: wrap;
+    border-top: 1px solid var(--task-rule);
+    padding-block: var(--tb-space-6);
+    font-size: var(--tb-text-label);
+  }
+  .reply-row strong {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .reply-row a {
+    color: var(--task-accent);
+    text-underline-offset: 3px;
+  }
+  .reply-row button {
+    margin-left: auto;
+    padding-inline: var(--tb-space-8);
+    min-height: 36px;
+  }
+  .reply-mode {
+    display: grid;
+    gap: var(--tb-space-12);
+    border-top: 1px solid var(--task-rule);
+    padding-top: var(--tb-space-16);
+  }
+  .reply-mode p {
+    color: var(--task-meta);
+    font-size: var(--tb-text-label);
+    margin: 0;
+    max-width: 65ch;
+  }
+}
+.tariboy .tasks-demo .reply-names {
+  display: block;
+  color: var(--task-wait);
+  font-size: var(--tb-text-label);
+}
+.tariboy .tasks-demo .task-note:focus {
+  outline: 2px solid var(--tb-color-focus);
+  outline-offset: -2px;
+}

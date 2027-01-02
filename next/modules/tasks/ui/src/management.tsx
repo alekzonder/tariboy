@@ -10,6 +10,7 @@ import {
 } from "@tariboy/design-system";
 import { Avatar, type Task } from "./data";
 import { closed } from "./states";
+import { ReplyAutomation, type ReplyMode } from "./replies";
 import "./management.css";
 
 const titles = {
@@ -20,6 +21,7 @@ const titles = {
 export type ManagementMode = keyof typeof titles;
 export type Change = {
   message: string;
+  replyMode?: ReplyMode;
   owners?: Record<string, string[]>;
   access?: Record<string, string[]>;
   rows?: Task[];
@@ -34,6 +36,7 @@ type Props = {
   task?: Task;
   rows: Task[];
   queue: string;
+  replyModes?: Record<string, string>;
   owners: Record<string, string[]>;
   access: Record<string, string[]>;
   close: () => void;
@@ -44,6 +47,7 @@ function Members({
   disabled,
   agents,
   mode,
+  replyModes,
   owners,
   access,
   task,
@@ -52,6 +56,7 @@ function Members({
   save,
 }: Props) {
   const [target, setTarget] = useState(queue || "New queue");
+  const [replyMode, setReplyMode] = useState<ReplyMode>();
   const [error, setError] = useState("");
   const branch = mode === "access";
   const creating = target === "New queue";
@@ -90,9 +95,10 @@ function Members({
         save({
           owners: { ...owners, [prefix]: members },
           queue: prefix,
+          replyMode,
           message: creating
             ? "Queue " + prefix + " created."
-            : "Owners updated for " + prefix + ".",
+            : "Queue updated for " + prefix + ".",
         });
       }}
     >
@@ -106,6 +112,7 @@ function Members({
                 value={target}
                 onChange={(event) => {
                   setTarget(event.target.value);
+                  setReplyMode(undefined);
                   setError("");
                 }}
               />
@@ -149,6 +156,13 @@ function Members({
           </label>
         ))}
       </fieldset>
+      {!branch && (
+        <ReplyAutomation
+          mode={replyMode ?? replyModes?.[target] ?? "semi"}
+          change={setReplyMode}
+          disabled={disabled}
+        />
+      )}
       {branch && (
         <p>
           Removing a grant here keeps access from assignments, queue ownership
@@ -158,7 +172,7 @@ function Members({
       <FormFooter>
         <Button onClick={close}>Cancel</Button>
         <Button variant="action" type="submit" disabled={disabled}>
-          {branch ? "Save access" : creating ? "Create queue" : "Save owners"}
+          {branch ? "Save access" : creating ? "Create queue" : "Save queue"}
         </Button>
       </FormFooter>
     </form>

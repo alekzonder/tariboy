@@ -1,5 +1,6 @@
 import { Button, Panel, FormFooter } from "@tariboy/design-system";
 import { type Task, Status } from "./data";
+import { ReplyFilter } from "./replies";
 import { ChevronDown } from "lucide-react";
 
 export const statuses = [
@@ -67,8 +68,18 @@ export function StatusField({
   );
 }
 
-export type Filters = { status: string; assignee: string; parent: string };
-export const all: Filters = { status: "", assignee: "", parent: "" };
+export type Filters = {
+  status: string;
+  assignee: string;
+  waitingFor: string;
+  parent: string;
+};
+export const all: Filters = {
+  status: "",
+  assignee: "",
+  waitingFor: "",
+  parent: "",
+};
 export function FilterForm({
   agents,
   filter,
@@ -82,6 +93,12 @@ export function FilterForm({
   apply: (f: Filters) => void;
   close: () => void;
 }) {
+  const recipients = new Set([
+    "customer",
+    ...agents.map((name) => (name === "customer" ? "agent:customer" : name)),
+    ...rows.flatMap((row) => row.waiting_for ?? []),
+  ]);
+  if (filter.waitingFor) recipients.add(filter.waitingFor);
   return (
     <Panel title="Filter tasks" close={close}>
       <form
@@ -93,6 +110,7 @@ export function FilterForm({
             status: String(data.get("status")),
             parent: String(data.get("parent")),
             assignee: String(data.get("assignee")),
+            waitingFor: String(data.get("waitingFor")),
           });
         }}
       >
@@ -115,6 +133,7 @@ export function FilterForm({
             ))}
           </select>
         </label>
+        <ReplyFilter recipients={[...recipients]} initial={filter.waitingFor} />
         <label>
           Parent
           <select name="parent" defaultValue={filter.parent}>

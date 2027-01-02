@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { DataProvider, type DataHost } from "@tariboy/ui-sdk";
 import { RpcError } from "@tariboy/client";
+import type { SchemaTasksItemsReplyRequest } from "@tariboy/tasks-client";
 import { afterEach, test, expect, vi } from "vitest";
 import { Workspace } from "./workspace";
 import { pages } from "./api";
@@ -30,7 +31,9 @@ function setup(empty = false) {
   HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  const queues = [{ prefix: "DEV", owners: [] as string[] }];
+  const queues: { prefix: string; owners: string[]; reply_mode?: string }[] = [
+    { prefix: "DEV", owners: [] },
+  ];
   const call = vi
     .fn()
     .mockResolvedValueOnce({})
@@ -50,6 +53,8 @@ function setup(empty = false) {
       priority: string;
       status: string;
       version: bigint;
+      waiting_for?: string[];
+      reply_requests?: SchemaTasksItemsReplyRequest[];
     }[],
   };
   const host = {
@@ -115,11 +120,11 @@ test("a partial grant failure requires reviewing fresh data before trying again"
   const { queues, call, sidebar } = setup();
   fireEvent.click(sidebar.getByText("Manage queues"));
   for (const input of screen.getAllByRole("checkbox")) fireEvent.click(input);
-  fireEvent.click(screen.getByText("Save owners"));
+  fireEvent.click(screen.getByText("Save queue"));
   queues[0] = { prefix: "DEV", owners: ["alice"] };
   await screen.findByRole("alert");
   expect(call).toHaveBeenCalledTimes(2);
-  expect(screen.queryByText("Save owners")).toBeNull();
+  expect(screen.queryByText("Save queue")).toBeNull();
   fireEvent.click(sidebar.getByText("Manage queues"));
   expect(
     screen.getByRole<HTMLInputElement>("checkbox", { name: "alice" }).checked,
@@ -448,4 +453,114 @@ test("successive comments with identical wording each update the same live regio
   const second = status.firstChild;
   refresh();
   expect(status.firstChild).toBe(second);
+});
+
+test("Waiting for combines with status and distinguishes customer from the agent", () => {
+  const { state, refresh } = setup();
+  state.rows = [
+    { ...sample(1), status: "waiting", waiting_for: ["alice", "customer"] },
+    { ...sample(2), status: "waiting", waiting_for: ["agent:customer"] },
+    { ...sample(3), waiting_for: ["customer"] },
+  ];
+  refresh();
+  fireEvent.click(screen.getByText("Filters"));
+  fireEvent.change(screen.getByLabelText("Waiting for"), {
+    target: { value: "customer" },
+  });
+  fireEvent.change(screen.getByLabelText("Status"), {
+    target: { value: "Waiting" },
+  });
+  fireEvent.click(screen.getByText("Apply filters"));
+  expect(
+    screen.getByText("Waiting for @alice, @customer").closest("button")?.dataset
+      .task,
+  ).toBe("DEV-1");
+  expect(screen.queryByText("Task 2")).toBeNull();
+  expect(screen.queryByText("Task 3")).toBeNull();
+});
+
+test("source focuses the requested comment and stale dismissal preserves the draft and new request", async () => {
+  const { state, refresh, call } = setup();
+  const request = {
+    recipient: "agent:customer",
+    created: note(2n).created,
+    comment_id: 2n,
+  };
+  state.rows = [
+    {
+      ...sample(1),
+      waiting_for: [request.recipient],
+      reply_requests: [request],
+    },
+  ];
+  state.notes = [note(1n), note(2n), note(3n)];
+  refresh();
+  fireEvent.click(screen.getByText("Task 1"));
+  fireEvent.click(screen.getByRole("link", { name: /#2/ }));
+  expect(document.activeElement?.textContent).toContain("Check 2");
+  const draft = screen.getByLabelText<HTMLTextAreaElement>("Comment on DEV-1");
+  fireEvent.change(draft, { target: { value: "still drafting" } });
+  const dismiss = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Dismiss request for agent:customer",
+  });
+  state.stale = true;
+  refresh();
+  expect(dismiss.disabled).toBe(true);
+  state.stale = false;
+  refresh();
+  call.mockReset().mockImplementationOnce(async () => {
+    state.rows[0] = {
+      ...state.rows[0],
+      version: 3n,
+      reply_requests: [{ ...request, comment_id: 3n }],
+    };
+    throw new RpcError(-32010, "Task version conflict.", {
+      error: { code: "tasks.conflict" },
+    });
+  });
+  fireEvent.click(dismiss);
+  await screen.findByText(/Review the latest requests/);
+  expect(call).toHaveBeenCalledOnce();
+  expect(call.mock.calls[0][0]).toBe("tasks.items.dismiss");
+  expect(call.mock.calls[0][1]).toEqual({
+    key: "DEV-1",
+    version: 1n,
+    waiting_for: "agent:customer",
+  });
+  expect(screen.getByRole("link", { name: /#3/ })).toBeTruthy();
+  expect(screen.getByLabelText("Comment on DEV-1")).toBe(draft);
+  expect(draft.value).toBe("still drafting");
+});
+
+test("saving reply automation preserves existing owners", async () => {
+  const { queues, sidebar, call, refresh } = setup();
+  queues[0] = { prefix: "DEV", owners: ["alice"], reply_mode: "manual" };
+  refresh();
+  fireEvent.click(sidebar.getByText("Manage queues"));
+  const mode = screen.getByLabelText<HTMLSelectElement>("Reply automation");
+  expect(mode.value).toBe("manual");
+  fireEvent.change(mode, { target: { value: "automatic" } });
+  fireEvent.click(screen.getByText("Save queue"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(call).toHaveBeenCalledOnce();
+  expect(call.mock.calls[0].slice(0, 2)).toEqual([
+    "tasks.items.queue-mode",
+    { queue: "DEV", reply_mode: "automatic" },
+  ]);
+});
+
+test("a revision changing reply automation blocks saving a stale queue panel", async () => {
+  const { queues, sidebar, call, state, refresh } = setup();
+  queues[0].reply_mode = "semi";
+  refresh();
+  fireEvent.click(sidebar.getByText("Manage queues"));
+  fireEvent.change(screen.getByLabelText("Reply automation"), {
+    target: { value: "automatic" },
+  });
+  queues[0].reply_mode = "manual";
+  state.revision = "b";
+  refresh();
+  fireEvent.click(screen.getByText("Save queue"));
+  await screen.findByText(/Reply automation changed/);
+  expect(call).not.toHaveBeenCalled();
 });
