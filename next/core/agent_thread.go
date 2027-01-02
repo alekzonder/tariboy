@@ -126,7 +126,7 @@ func (s *Threads) snapshotAgent(ctx context.Context, t *Thread) error {
 		t.Status = "starting"
 	} else if err == nil {
 		t.RequestID, t.Permissions = reply.RequestID, reply.Permissions
-		t.Resume, t.History = reply.Resume, reply.History
+		t.Resume, t.History, t.Steering = reply.Resume, reply.History, reply.Steering
 		if reply.NativeTitle != nil {
 			t.NativeTitle = *reply.NativeTitle
 		}

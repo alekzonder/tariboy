@@ -32,3 +32,24 @@ func TestSafeSessionError(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryAction(t *testing.T) {
+	for _, name := range []string{"opencode", "claude", "codex"} {
+		c := Config{Harness: name, Iteration: true, SessionID: "bound", Mode: "session"}
+		if c.HistoryAction(Unknown, false, false) != "read" || c.HistoryAction(Unsupported, false, false) != "unavailable" {
+			t.Fatalf("%s: completed iteration", name)
+		}
+		c.Mode = "exec"
+		if name != "codex" && c.HistoryAction(Unknown, false, false) != "unavailable" {
+			t.Fatalf("%s: exec history", name)
+		}
+	}
+	c := Config{Harness: "opencode", SessionID: "bound"}
+	if c.HistoryAction(Supported, true, true) != "wait" || c.HistoryAction(Supported, true, false) != "read" || c.HistoryAction(Unknown, false, false) != "unavailable" {
+		t.Fatal("standalone exclusive history")
+	}
+	c.Iteration = true
+	if c.HistoryAction(Supported, true, false) != "wait" {
+		t.Fatal("exclusive iteration")
+	}
+}

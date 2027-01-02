@@ -24,7 +24,7 @@ func (s *Threads) SessionPage(ctx context.Context, p ThreadPageParams) (ThreadPa
 	}
 	out := ThreadPage{Items: make([]Thread, len(page.Items)), Total: page.Total, Offset: page.Offset, Rank: page.Rank, Projects: page.Projects}
 	for i, m := range page.Items {
-		out.Items[i].Metadata = m
+		out.Items[i] = Thread{Metadata: m}.withActions()
 	}
 	return out, nil
 }
@@ -42,7 +42,7 @@ func (s *Threads) Pending(ctx context.Context) ([]Thread, error) {
 			return nil, err
 		}
 		if len(t.Permissions) > 0 {
-			out = append(out, t)
+			out = append(out, t.withActions())
 		}
 	}
 	return out, nil

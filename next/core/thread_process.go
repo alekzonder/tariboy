@@ -72,7 +72,7 @@ func (s *Threads) Start(ctx context.Context, id, prompt string) (started Thread,
 		if err := s.launchThread(ctx, t, prompt); err != nil {
 			return err
 		}
-		started = *t
+		started = t.withActions()
 		return nil
 	})
 	return started, err

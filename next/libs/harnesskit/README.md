@@ -19,7 +19,8 @@ during startup and repeatedly after exit. The empty mode selects session.
 Set Mode to `exec` for one command or `tmux` for a terminal.
 Session terminal operations return ErrUnsupported.
 
-Use `ResumeAcrossCWD` when rebinding a saved session, `CanReadHistory`
+Use `Config.HistoryAction` to decide when clients should request history,
+`ResumeAcrossCWD` when rebinding a saved session, `CanReadHistory`
 to check reported history support and `SafeSessionError` before storing
 failed session diagnostics. These checks do not launch or probe executables.
 

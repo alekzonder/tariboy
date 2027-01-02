@@ -133,9 +133,9 @@ func (f *commandForm) fieldOptions(field ck.Field) fieldOptions {
 		}
 	case "harness":
 		if mode != "session" && strings.HasPrefix(f.key, "thread ") {
-			o.values = []string{"claude", "codex", "cursor", "opencode", "stub"}
+			o.values = harnesskit.Names(false)
 		} else if mode == "session" && (f.key != "agent create" || f.values["execution_mode"] != "") {
-			o.values = []string{"claude", "codex", "opencode"}
+			o.values = harnesskit.Names(true)
 		}
 	case "execution_mode":
 		if caps, err := harnesskit.Catalog(name, "exec"); err == nil {

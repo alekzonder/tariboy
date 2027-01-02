@@ -26,6 +26,9 @@ import (
 
 type ThreadConfig = thread.Config
 type Thread struct {
+	CanFork       bool               `json:"can_fork,omitempty"`
+	HistoryAction string             `json:"history_action,omitempty"`
+	Steering      harnesskit.Support `json:"steering,omitempty"`
 	thread.Metadata
 	RequestID   string             `json:"request_id,omitempty"`
 	Permissions []harnesskit.Event `json:"permissions,omitempty"`
@@ -33,10 +36,20 @@ type Thread struct {
 
 // CanReadHistory reports whether the bound session allows a history request.
 func (t Thread) CanReadHistory() bool {
-	// Completed iterations store static capabilities. Iterations.history
-	// checks support again while holding any required exclusive access.
-	completed := t.Agent != "" && t.RunID == "" && harnesskit.DescribeMode(t.ExecutionMode).Session
-	return t.SessionID != "" && (harnesskit.CanReadHistory(t.Harness, t.History) || completed && t.History == harnesskit.Unknown)
+	return t.sessionConfig().CanReadHistory(t.History, t.RunID != "")
+}
+
+func (t Thread) sessionConfig() harnesskit.Config {
+	c := native(t.Config, t.SessionID)
+	c.Iteration = t.Agent != ""
+	return c
+}
+
+func (t Thread) withActions() Thread {
+	c := t.sessionConfig()
+	t.CanFork = c.CanFork(t.Status, t.RunID != "")
+	t.HistoryAction = c.HistoryAction(t.History, t.RunID != "", t.RequestID != "")
+	return t
 }
 
 type ThreadBatch struct {
@@ -153,7 +166,7 @@ func (s *Threads) CreateWithEnvironment(ctx context.Context, in ThreadConfig, ch
 		return t, err
 	}
 	err = s.save(ctx, &t)
-	return t, err
+	return t.withActions(), err
 }
 
 func (s *Threads) Get(ctx context.Context, id string) (Thread, error) {
@@ -162,7 +175,7 @@ func (s *Threads) Get(ctx context.Context, id string) (Thread, error) {
 	if err == nil && t.RunID != "" {
 		err = s.snapshot(ctx, &t)
 	}
-	return t, err
+	return t.withActions(), err
 }
 
 func (s *Threads) List(ctx context.Context, cwd string) ([]Thread, error) {
@@ -189,6 +202,7 @@ func (s *Threads) list(ctx context.Context, q thread.Query) ([]Thread, error) {
 				return nil, err
 			}
 		}
+		t = t.withActions()
 		// Live permissions may grow beyond the stored page size.
 		if q.Page {
 			raw, err := json.Marshal(t)
@@ -357,7 +371,7 @@ func (s *Threads) update(ctx context.Context, id string, merge func(ThreadConfig
 		if err := s.save(ctx, t); err != nil {
 			return err
 		}
-		updated = *t
+		updated = t.withActions()
 		return nil
 	})
 	return updated, err

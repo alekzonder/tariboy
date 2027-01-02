@@ -6576,6 +6576,9 @@
           "archived_at": {
             "type": "string"
           },
+          "can_fork": {
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -6602,6 +6605,9 @@
             "type": "object"
           },
           "history": {
+            "type": "string"
+          },
+          "history_action": {
             "type": "string"
           },
           "id": {
@@ -6650,6 +6656,9 @@
             "type": "string"
           },
           "status": {
+            "type": "string"
+          },
+          "steering": {
             "type": "string"
           },
           "title": {

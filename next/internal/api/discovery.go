@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -263,7 +262,7 @@ func discoveryKey(c harnesskit.Config, managed bool) ([32]byte, bool) {
 	h := sha256.New()
 	enc := json.NewEncoder(h)
 	enc.Encode([]any{bin, info.ModTime(), info.Size(), c.Harness, c.Mode, c.Model, c.CWD, cwd, managed, env})
-	for _, path := range settingsFiles(cwd, env) {
+	for _, path := range harnesskit.SettingsFiles(cwd, env) {
 		enc.Encode(path)
 		data, ok := settingDigest(path)
 		if !ok {
@@ -295,37 +294,4 @@ func settingDigest(path string) ([]byte, bool) {
 	h := sha256.New()
 	n, err := io.Copy(h, io.LimitReader(f, 1<<20+1))
 	return h.Sum(nil), err == nil && n == info.Size()
-}
-
-func settingsFiles(cwd string, env map[string]string) []string {
-	var files []string
-	add := func(dir string, names ...string) {
-		for _, name := range names {
-			files = append(files, filepath.Join(dir, name))
-		}
-	}
-	for dir := filepath.Clean(cwd); ; dir = filepath.Dir(dir) {
-		add(dir, ".codex/config.toml", ".claude/settings.json", ".claude/settings.local.json", "opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc", ".env")
-		if dir == filepath.Dir(dir) {
-			break
-		}
-	}
-	home := env["HOME"]
-	add(home, ".claude.json", ".codex/config.toml", ".codex/auth.json", ".claude/settings.json", ".claude/.credentials.json", ".local/share/opencode/auth.json", ".config/opencode/opencode.json", ".config/opencode/opencode.jsonc")
-	for name, names := range map[string][]string{
-		"CODEX_HOME":          {"config.toml", "auth.json"},
-		"CLAUDE_CONFIG_DIR":   {"settings.json", ".credentials.json"},
-		"XDG_CONFIG_HOME":     {"opencode/opencode.json", "opencode/opencode.jsonc"},
-		"XDG_DATA_HOME":       {"opencode/auth.json"},
-		"OPENCODE_CONFIG_DIR": {"opencode.json", "opencode.jsonc"},
-	} {
-		if dir := env[name]; dir != "" {
-			add(dir, names...)
-		}
-	}
-	if path := env["OPENCODE_CONFIG"]; path != "" {
-		files = append(files, path)
-	}
-	slices.Sort(files)
-	return files
 }

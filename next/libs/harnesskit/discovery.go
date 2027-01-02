@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"context"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -151,4 +153,38 @@ func openCodeModels(ctx context.Context, c Config, bin string, caps *Capabilitie
 		return ErrRejected
 	}
 	return nil
+}
+
+// SettingsFiles lists discovery cache inputs, including absent files.
+func SettingsFiles(cwd string, env map[string]string) []string {
+	var files []string
+	add := func(dir string, names ...string) {
+		for _, name := range names {
+			files = append(files, filepath.Join(dir, name))
+		}
+	}
+	for dir := filepath.Clean(cwd); ; dir = filepath.Dir(dir) {
+		add(dir, ".codex/config.toml", ".claude/settings.json", ".claude/settings.local.json", "opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc", ".env")
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	home := env["HOME"]
+	add(home, ".claude.json", ".codex/config.toml", ".codex/auth.json", ".claude/settings.json", ".claude/.credentials.json", ".local/share/opencode/auth.json", ".config/opencode/opencode.json", ".config/opencode/opencode.jsonc")
+	for name, names := range map[string][]string{
+		"CODEX_HOME":          {"config.toml", "auth.json"},
+		"CLAUDE_CONFIG_DIR":   {"settings.json", ".credentials.json"},
+		"XDG_CONFIG_HOME":     {"opencode/opencode.json", "opencode/opencode.jsonc"},
+		"XDG_DATA_HOME":       {"opencode/auth.json"},
+		"OPENCODE_CONFIG_DIR": {"opencode.json", "opencode.jsonc"},
+	} {
+		if dir := env[name]; dir != "" {
+			add(dir, names...)
+		}
+	}
+	if path := env["OPENCODE_CONFIG"]; path != "" {
+		files = append(files, path)
+	}
+	slices.Sort(files)
+	return files
 }

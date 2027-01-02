@@ -10,7 +10,8 @@ import {
   useRpcClient,
 } from "@tariboy/ui-sdk";
 import type { CoreThreadGetResult } from "@tariboy/core-client";
-import { harnessInspect, threadGet } from "../api";
+import { harnessName } from "../session";
+import { threadGet } from "../api";
 import { Thread, ThreadPanel } from "../conversation";
 import { rejected, useDraft } from "../delivery";
 import { useFiles } from "../attachments";
@@ -92,9 +93,7 @@ function Workspace({ row }: Props) {
   );
   const run = thread?.iteration_id ?? (!past ? latest?.id : undefined);
   const canFork =
-    !!thread?.session_id &&
-    !process &&
-    thread.status !== "lost" &&
+    !!thread?.can_fork &&
     agent.harness === thread.harness &&
     (!thread.digest || thread.digest === agent.digest);
   const target = JSON.stringify([
@@ -314,8 +313,8 @@ function Workspace({ row }: Props) {
         </Button>
       </>
     ) : live && !row.stale && (!steer || !thread?.request_id) ? (
-      thread?.harness === "claude" ? (
-        "Claude Code can accept instructions after this iteration."
+      thread?.steering === "unsupported" ? (
+        `${harnessName(thread.harness)} can accept instructions after this iteration.`
       ) : (
         "Waiting for an iteration that accepts follow-ups."
       )
@@ -557,20 +556,7 @@ function useLive(
   } = row;
   const id = thread?.id;
   const run = latest?.id;
-  const harness = thread?.harness ?? agent.harness;
-  const inspect = useQuery(
-    harnessInspect,
-    { name: harness, mode: "session", cwd: thread?.cwd, model: thread?.model },
-    {
-      serverId:
-        !thread || harness === "claude" || harness === "codex" ? "" : serverId,
-    },
-  );
-  const steer =
-    harness === "codex" ||
-    (harness !== "claude" &&
-      inspect.data?.Steering === "supported" &&
-      !inspect.stale);
+  const steer = thread?.steering === "supported";
   const rpc = useRpcClient(serverId);
   const respond = useMutation(iterationRespond, { serverId });
   function matches(t?: CoreThreadGetResult) {

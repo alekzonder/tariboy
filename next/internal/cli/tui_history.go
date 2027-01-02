@@ -174,14 +174,14 @@ func (v *threadView) snapshot(ctx context.Context, b core.ThreadBatch) (threadSn
 	s := threadSnapshot{thread: t, batch: b}
 	s.older = historyCursor{ctx: ctx, client: v.client, params: api.CoreThreadHistoryPageParams{Id: v.id, RunId: &t.RunID}}
 	v.deferred = nil
-	acp := t.Harness == "opencode" && t.RunID != ""
-	finished := acp && turnFinished(b, &t)
+	exclusive := harnesskit.Rules(t.Harness).ExclusiveHistory && t.RunID != ""
+	finished := exclusive && turnFinished(b, &t)
 	if finished {
 		s.thread.RequestID = ""
 	}
 	switch {
 	case t.Agent != "" && t.Status == "starting",
-		acp && !finished && (t.RequestID != "" || t.Status == "starting"):
+		exclusive && !finished && (t.RequestID != "" || t.Status == "starting"):
 		v.deferHistory(&s)
 	case !b.Gap && !v.historyAt.IsZero() && t.UpdatedAt.Equal(v.historyAt) && t.RequestID == "":
 		s.cached = true
@@ -199,7 +199,7 @@ func (v *threadView) snapshot(ctx context.Context, b core.ThreadBatch) (threadSn
 		if err != nil {
 			s.history = nil
 			err = execution(options{}, err)
-			if f, ok := err.(*failure); ok && f.diagnostic == "thread.busy" && acp && !finished {
+			if f, ok := err.(*failure); ok && f.diagnostic == "thread.busy" && exclusive && !finished {
 				v.deferHistory(&s)
 			} else {
 				s.info = "History · " + err.Error() + " · F5 retry"
@@ -243,7 +243,7 @@ func (m *workspace) restoreHistory(s threadSnapshot) {
 		m.history.appendEvents(s.history)
 	}
 	m.replayTurn = t.RequestID
-	if t.Harness == "opencode" {
+	if harnesskit.Rules(t.Harness).LinkInputs {
 		m.history.linkInputs(m.events)
 	}
 	// The shim replay may extend further back than the newest native page.

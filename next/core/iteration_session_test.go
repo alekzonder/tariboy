@@ -610,6 +610,10 @@ func TestSessionBindingsByAgent(t *testing.T) {
 			if err != nil || a.SessionID != it.Agent || a.ResetRequired {
 				t.Fatal(it.Agent, a.SessionID, err)
 			}
+			thread, err := r.Threads.Get(ctx, it.ThreadID)
+			if err != nil || thread.HistoryAction != "read" || thread.CanFork != (harness == "codex") {
+				t.Fatal("completed agent actions", thread.HistoryAction, thread.CanFork, err)
+			}
 			h, err := r.Iterations.History(ctx, it.ID)
 			want := it.Agent
 			if harness == "codex" {

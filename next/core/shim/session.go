@@ -48,7 +48,7 @@ type SessionReply struct {
 	NativeTitle                         *string         `json:",omitempty"`
 	Owner, Run, SessionID, State, Error string
 	PID                                 int
-	Resume, History                     harnesskit.Support
+	Resume, History, Steering           harnesskit.Support
 	harnesskit.Snapshot
 	Gap    bool
 	Events []harnesskit.Event
@@ -540,7 +540,7 @@ func (s *sessionServer) status(q SessionRequest, r *SessionReply) {
 	if q.Method == "status" && s.cancelIteration == nil {
 		r.readTitle(h)
 	}
-	r.SessionID, r.Resume, r.History = st.SessionID, caps.Resume, caps.History
+	r.SessionID, r.Resume, r.History, r.Steering = st.SessionID, caps.Resume, caps.History, caps.Steering
 	r.State = "ready"
 	if st.RequestID != "" {
 		r.State = "generating"
