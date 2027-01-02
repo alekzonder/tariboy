@@ -220,7 +220,33 @@ test("Tasks contributes the ranked queue and an existing agent’s goal", async 
     await expect(
       dialog.getByRole("checkbox", { name: agent }),
     ).not.toBeChecked();
-    await button("Cancel").click();
+    const mode = dialog.getByLabel("Reply automation");
+    await expect(mode).toHaveValue("semi");
+    await mode.selectOption("automatic");
+    await dialog.getByRole("button", { name: /^Save/ }).click();
+    await expect(dialog).toHaveCount(0);
+    const request = await items.comment({
+      key: "DEV-2",
+      text: "@ben Can you verify the timeout?",
+    });
+    await expect(rows.last()).toContainText("Waiting for @ben");
+    await button("Filters").click();
+    await dialog
+      .getByRole("combobox", { name: "Waiting for", exact: true })
+      .selectOption(agent);
+    await button("Apply filters").click();
+    await expect(rows).toHaveCount(1);
+    await rows.first().click();
+    await expect(status).toHaveValue("Waiting");
+    await snapshot("tasks-replies");
+    await page.setViewportSize({ width: 320, height: 568 });
+    await snapshot("tasks-replies-small");
+    await page.getByRole("link", { name: "#" + request.id }).click();
+    await expect(page.locator(":focus")).toContainText(request.text);
+    await page.getByRole("button", { name: /Dismiss.*ben/i }).click();
+    await expect(status).toHaveValue("Open");
+    await expect(rows).toHaveCount(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
     const openSettings = async () => {
       await page.goto(host.origin + "/w/default/threads");
       await page
