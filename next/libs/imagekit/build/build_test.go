@@ -293,7 +293,7 @@ func fingerprintOf(t *testing.T, dir string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fp, err := Fingerprint(loaded.ForTbox())
+	fp, err := Fingerprint(loaded.ForStandalone())
 	if err != nil {
 		t.Fatal(err)
 	}

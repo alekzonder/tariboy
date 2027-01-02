@@ -26,6 +26,15 @@ layer hiding a file does not erase it from a parent's blobs. Processes with
 the same UID can access the daemon account's files and change permissions
 on shared snapshots. A damaged snapshot blocks launch for all its users.
 
+## Remote image inputs
+
+CLI builds resolve Git and HTTPS sources for skills and prompts on the daemon
+host. Treat the manifest and all parent manifests as trusted input. Review
+destinations before building. Git uses the daemon account's configuration,
+including SSH host checks, without interactive prompts. Keep credentials
+out of source addresses and lock files. Review pinned code before assigning
+an image. A commit and content hash ensure repeatability, not trust.
+
 ## Image MCP servers
 
 Assigning an [image](images/index.mdx#local-mcp-servers) authorizes **every**

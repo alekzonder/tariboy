@@ -1,4 +1,4 @@
-// Package lock reads and writes tbox-lock.json, which pins every remote
+// Package lock reads and writes tariboy-skills-lock.json, which pins every remote
 // skill and prompt entry of an image source to a commit or a content hash.
 package lock
 
@@ -17,7 +17,7 @@ import (
 )
 
 // Filename is the lock file next to a Tariboyfile.
-const Filename = "tbox-lock.json"
+const Filename = "tariboy-skills-lock.json"
 
 const currentVersion = 1
 
@@ -110,16 +110,18 @@ func (f File) Write(path string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// PathFor returns where the lock of an image source lives: next to the
-// Tariboyfile when sourceDir is writable and outside the module data
-// directory, otherwise under <home>/locks keyed by the absolute source path.
+// PathFor preserves checked-in pins even in read-only checkouts.
+// Module data and read-only sources without a lock use private state.
 func PathFor(sourceDir string, home paths.Home) string {
 	abs, err := filepath.Abs(sourceDir)
 	if err != nil {
 		abs = sourceDir
 	}
-	if !underModules(abs, home) && writable(abs) {
-		return filepath.Join(abs, Filename)
+	if !underModules(abs, home) {
+		path := filepath.Join(abs, Filename)
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) || writable(abs) {
+			return path
+		}
 	}
 	sum := sha256.Sum256([]byte(abs))
 	return filepath.Join(string(home), "locks", hex.EncodeToString(sum[:])+".json")

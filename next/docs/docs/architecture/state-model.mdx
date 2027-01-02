@@ -52,6 +52,9 @@ path for sockets and daemon.json. Keep it intact while any shim is running.
 `images/blobs/sha256/` contains OCI objects, `images/names/` holds local
 references and `images/snapshots/HEX/` holds one verified role per digest.
 Agents store their assigned digest in SQLite and share those files.
+CLI image builds keep Git mirrors and verified downloads under `cache/`.
+The source lock normally lives next to the manifest. Module data and
+read-only sources without a checked-in lock use `locks/` under the base.
 Roll back binaries only with their matching base. Stop all users first
 and move incompatible directories aside without changing their markers.
 

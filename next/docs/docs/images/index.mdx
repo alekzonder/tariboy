@@ -7,7 +7,7 @@ sidebar:
 ---
 
 An agent image packages a role, skills, prompt template, requested
-capabilities and optional local MCP servers. Tariboy reads OCI layers in Go. Local builds and launches
+capabilities and optional local MCP servers. Tariboy reads OCI layers in Go. Builds with local inputs and launches
 work offline without Docker Engine, a Docker socket or a registry account.
 
 ## Build and assign
@@ -86,6 +86,62 @@ Build either image from the project root. Keep `store/skills` alongside
 tariboy image build ./store/images/basic -t basic:dev
 tariboy image build ./store/images/basic-with-tasks -t basic-with-tasks:dev
 ```
+
+## Git skills
+
+For a CLI build, specify a repository and the skill directory. Use `path: .`
+when SKILL.md is at the repository root. Optionally add `ref` to select a
+branch, tag or commit. The default is the repository's default branch.
+
+```yaml
+schema_version: 4
+skills:
+  - git: https://github.com/obra/superpowers.git
+    path: skills/brainstorming
+```
+
+The daemon needs Git and network access on the first fetch. It writes
+`tariboy-skills-lock.json` beside the manifest. Review and commit this file.
+Each entry pins a Git commit and a content hash. After the first build the
+same daemon can rebuild offline from cached sources, even with `--no-cache`.
+Agents use the built snapshot and never need to fetch these skills at launch.
+
+To update a dependency, change its `ref` and rebuild. To refresh all default
+branches, move the lock file aside in a writable checkout and rebuild.
+Review the new commits and hashes before accepting the change. Restore the
+previous file if you reject the update. Library's reviewed source builds
+still require local inputs.
+
+## Developer
+
+The developer image inherits Mail and the worker grants from
+`basic-with-tasks`. It includes seven local skills and 17 Git skills from
+four repositories. Keep the entire `store`
+directory together. Optional writing checks use Python 3. Advanced English
+sampling can fetch public examples when authorized. Build from the project
+root with a running daemon.
+
+```sh
+tariboy image build ./store/images/developer -t developer:dev
+tariboy image inspect developer:dev
+tariboy agent create dev --image developer:dev --harness codex --cwd /absolute/path/to/repo
+tariboy iteration start dev --prompt 'Fix the README typo and check the links'
+```
+
+Replace the example path with a Git checkout on the daemon host. Give the
+agent permission to create a separate worktree. A direct prompt or ordinary
+mail request works without the Tasks module. The agent reports the worktree
+path and leaves changes uncommitted by default. Ask explicitly for a commit,
+push or PR. Opening a PR includes the required commit and push. It needs Git
+and an authenticated GitHub CLI (`gh`) on the host. The agent checks PR
+state on demand and leaves merging to the reviewer.
+
+For assigned work, [enable Tasks](../modules/tasks.mdx) and assign a task
+to `dev` in an existing queue. For example, run
+`ttasks create DEV 'Fix the parser' --assignee dev`. A Goal notice starts
+work. The agent records progress in task comments and pauses for missing
+decisions. After answering, return a paused task to `in_progress` if it
+did not resume automatically. A mention alone asks for a comment.
 
 ## Source and inheritance
 

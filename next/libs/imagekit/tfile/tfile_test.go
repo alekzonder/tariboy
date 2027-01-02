@@ -94,7 +94,7 @@ func TestParseRejects(t *testing.T) {
 	}
 }
 
-func TestForTbox(t *testing.T) {
+func TestForStandalone(t *testing.T) {
 	f, err := parseBody(t, `schema_version: 4
 capabilities:
   - name: mail
@@ -110,12 +110,12 @@ prompts:
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := f.ForTbox()
+	g := f.ForStandalone()
 	if len(g.Capabilities) != 0 || len(g.Skills) != 1 || g.Skills[0].Dir != "./a" || len(g.Prompts) != 1 || g.Prompts[0].File != "./a.md" {
 		t.Fatalf("unexpected %+v", g)
 	}
 	if len(f.Skills) != 2 || len(f.Capabilities) != 1 {
-		t.Fatal("ForTbox changed the original")
+		t.Fatal("ForStandalone changed the original")
 	}
 }
 

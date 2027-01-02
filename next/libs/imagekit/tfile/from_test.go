@@ -142,7 +142,7 @@ func TestLoadWithRemap(t *testing.T) {
 
 // TestLoadKeepsTariboyOnlySkillDirsForPrompts pins what the build relies on
 // to explain its error: Load scopes a ../ prompt against every skill,
-// including one marked only: tariboy, and ForTbox drops that skill's
+// including one marked only: tariboy, and ForStandalone drops that skill's
 // directory.
 func TestLoadKeepsTariboyOnlySkillDirsForPrompts(t *testing.T) {
 	root := t.TempDir()
@@ -156,7 +156,7 @@ func TestLoadKeepsTariboyOnlySkillDirsForPrompts(t *testing.T) {
 	if len(f.SkillDirs()) != 1 {
 		t.Fatalf("skill dirs %v", f.SkillDirs())
 	}
-	tb := f.ForTbox()
+	tb := f.ForStandalone()
 	if len(tb.SkillDirs()) != 0 || len(tb.Prompts) != 1 {
 		t.Fatalf("standalone view: dirs %v prompts %+v", tb.SkillDirs(), tb.Prompts)
 	}

@@ -256,7 +256,7 @@ func TestV4LocalOnlyLockNeedsNoResolver(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, lock.Filename)); err == nil {
-		t.Fatal("a local-only skills lock wrote tbox-lock.json")
+		t.Fatal("a local-only skills lock wrote tariboy-skills-lock.json")
 	}
 }
 
@@ -294,7 +294,7 @@ func TestV4StoreBuildRestoresOverInstalledSkill(t *testing.T) {
 	}
 }
 
-func TestDaemonReusesTboxSkillPinOffline(t *testing.T) {
+func TestDaemonReusesSkillPinOffline(t *testing.T) {
 	env := newV4Env(t, "")
 	if _, err := Build(env.opts); err != nil {
 		t.Fatal(err)

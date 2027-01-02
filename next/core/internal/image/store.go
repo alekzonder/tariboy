@@ -10,6 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/imagekit/build"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
+	srcpkg "github.com/alekzonder/tariboy/next/libs/imagekit/source"
 	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
@@ -64,7 +65,10 @@ func (s Store) Build(source, name string, tags []string) (Info, error) {
 	return s.BuildContext(context.Background(), source, name, tags, false, nil)
 }
 func (s Store) BuildContext(ctx context.Context, source, name string, tags []string, noCache bool, progress func(build.Progress)) (Info, error) {
-	return s.BuildSource(ctx, build.Options{NoCache: noCache, Progress: progress, SourceDir: source, Name: name, Tags: tags}, nil)
+	return s.BuildSource(ctx, build.Options{
+		NoCache: noCache, Progress: progress, SourceDir: source, Name: name, Tags: tags,
+		Resolver: &srcpkg.Resolver{Home: paths.Home(filepath.Dir(s.Dir))},
+	}, nil)
 }
 func (s Store) BuildSource(ctx context.Context, opts build.Options, expected *string) (Info, error) {
 	if err := ctx.Err(); err != nil {
